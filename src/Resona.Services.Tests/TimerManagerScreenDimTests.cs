@@ -2,6 +2,7 @@ using System.Reactive.Linq;
 
 using Resona.Services.Background;
 using Resona.Services.OS;
+using Resona.Services.Tests.Support;
 
 namespace Resona.Services.Tests;
 
@@ -15,19 +16,19 @@ public sealed class TimerManagerScreenDimTests : IDisposable
     private static readonly TimeSpan DimTimeout = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(2);
 
-    private readonly string settingsDirectory = Directory.CreateTempSubdirectory("resona-dim-").FullName;
+    private readonly TempSettingsDirectory settingsDirectory = new();
 
     public TimerManagerScreenDimTests() => Settings.ResetDefaultForTesting();
 
     public void Dispose()
     {
         Settings.ResetDefaultForTesting();
-        Directory.Delete(this.settingsDirectory, recursive: true);
+        this.settingsDirectory.Dispose();
     }
 
     private TimerManager CreateTimerManager(bool dimScreenWhenIdle)
     {
-        Settings.Configure(new ResonaOptions { SettingsDirectory = this.settingsDirectory, DimScreenWhenIdle = dimScreenWhenIdle });
+        Settings.Configure(this.settingsDirectory.Options(o => o with { DimScreenWhenIdle = dimScreenWhenIdle }));
         Settings.Default.ScreenDimTimeout = DimTimeout;
         return new TimerManager(new FakeOsCommandExecutor());
     }

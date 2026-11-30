@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 
 using Resona.Services.Audio;
+using Resona.Services.Background;
 using Resona.Services.Spotify;
 using Resona.Services.Tests.Support;
 
@@ -83,6 +84,68 @@ public sealed class WebApiSpotifyPlaybackServiceTests : IDisposable
 
         Assert.Equal(PlaybackStateKind.Playing, Assert.Single(states).Kind);
         Assert.False(this.service.Paused);
+    }
+
+    [Fact]
+    public async Task DetectPlayback_ReportsWhatIsAlreadyPlayingWithoutWaitingForThePoll()
+    {
+        this.api.LastPlaybackState = Snapshot();
+        var states = new List<PlaybackState>();
+        using var _ = this.service.PlaybackStateChanged.Subscribe(states.Add);
+
+        await this.service.DetectPlaybackAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(PlaybackStateKind.Playing, Assert.Single(states).Kind);
+        Assert.Equal("Twinkle", this.service.Current?.TrackName);
+        Assert.False(this.service.Paused);
+    }
+
+    [Fact]
+    public async Task DetectPlayback_WhenApiFails_StaysQuietAndWaitsForAPollThatWorks()
+    {
+        this.api.FailWith = new HttpRequestException();
+        var errors = new List<SpotifyPlaybackError>();
+        using var _ = this.service.ErrorOccurred.Subscribe(errors.Add);
+
+        var detection = this.service.DetectPlaybackAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(errors);
+        Assert.False(detection.IsCompleted);
+
+        this.api.FailWith = null;
+        this.time.Advance(WebApiSpotifyPlaybackService.IdlePollInterval);
+
+        await detection.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task DetectPlayback_WithoutAnAccount_Completes()
+    {
+        this.api.FailWith = new SpotifyNotConnectedException();
+
+        await this.service.DetectPlaybackAsync(TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.True(this.service.Paused);
+    }
+
+    [Fact]
+    public void Startup_LocalStartedBeforeTheFirstSuccessfulPoll_KeepsLocalAndPausesSpotify()
+    {
+        // e.g. the Pi's network isn't up yet when Resona starts
+        this.api.FailWith = new HttpRequestException();
+        this.api.Devices.Add(new SpotifyDevice("pi-id", "Resona-Test", true, 10));
+        var local = new RecordingPlayerService();
+        using var coordinator = new PlaybackCoordinator(local, this.service, new FakeTimerManager(), this.time);
+        local.PushState(PlaybackStateKind.Playing);
+
+        this.api.FailWith = null;
+        this.api.LastPlaybackState = Snapshot();
+        this.time.Advance(WebApiSpotifyPlaybackService.IdlePollInterval);
+
+        Assert.Equal(PlaybackSource.Local, coordinator.ActiveSource);
+        Assert.Equal(0, local.PauseCalls);
+        Assert.Contains(this.api.Calls, c => c.StartsWith("Pause", StringComparison.Ordinal));
     }
 
     [Fact]

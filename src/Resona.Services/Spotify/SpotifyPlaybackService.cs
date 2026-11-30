@@ -45,6 +45,15 @@ namespace Resona.Services.Spotify
         IObservable<SpotifyPlaybackError> ErrorOccurred { get; }
 
         /// <summary>
+        /// Looks for playback that was already going before Resona started (Spotify carries on while Resona restarts,
+        /// e.g. after an app update) and publishes it on the usual observables before completing. Once a check is under
+        /// way this only completes when Spotify's state is known, which can take a while (e.g. the network isn't up
+        /// yet), or if the check had to be given up. Nothing is started, and failures are only logged: nobody asked for
+        /// anything, so there's no one to show an error to.
+        /// </summary>
+        Task DetectPlaybackAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Plays the playlist/album, starting at <paramref name="trackIndex"/> (its position in the context) when given.
         /// Returns false if playback couldn't be started; the reason has already been published on <see cref="ErrorOccurred"/>.
         /// </summary>
@@ -81,6 +90,9 @@ namespace Resona.Services.Spotify
         private readonly Subject<SpotifyNowPlaying?> nowPlayingChanged = new();
         private readonly Subject<SpotifyPlaybackError> errorOccurred = new();
 
+        // Completes once the first successful poll's result has been published
+        private readonly TaskCompletionSource firstSnapshot = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         private int polling;
         private bool pollErrorReported;
         private volatile bool paused = true;
@@ -115,6 +127,13 @@ namespace Resona.Services.Spotify
         public IObservable<SpotifyNowPlaying?> NowPlayingChanged => this.nowPlayingChanged;
 
         public IObservable<SpotifyPlaybackError> ErrorOccurred => this.errorOccurred;
+
+        /// <summary>Polls straight away rather than waiting for the first idle poll; if that fails, the idle polls retry.</summary>
+        public Task DetectPlaybackAsync(CancellationToken cancellationToken = default)
+        {
+            _ = this.PollAsync(reportErrors: false);
+            return this.firstSnapshot.Task.WaitAsync(cancellationToken);
+        }
 
         public Task<bool> PlayAsync(string contextUri, int? trackIndex = null, CancellationToken cancellationToken = default) =>
             this.RunAsync("play", async () =>
@@ -235,7 +254,7 @@ namespace Resona.Services.Spotify
 
         private void OnPollTimer(object? state) => _ = this.PollAsync();
 
-        private async Task PollAsync()
+        private async Task PollAsync(bool reportErrors = true)
         {
             // Skip if the previous poll is still in flight
             if (Interlocked.Exchange(ref this.polling, 1) == 1)
@@ -257,7 +276,7 @@ namespace Resona.Services.Spotify
             catch (Exception ex)
             {
                 logger.Debug(ex, "Spotify playback poll failed");
-                if (!this.pollErrorReported)
+                if (reportErrors && !this.pollErrorReported)
                 {
                     this.pollErrorReported = true;
                     this.errorOccurred.OnNext(Classify(ex));
@@ -300,6 +319,7 @@ namespace Resona.Services.Spotify
 
             var interval = snapshot?.IsPlaying == true ? ActivePollInterval : IdlePollInterval;
             this.pollTimer.Change(interval, interval);
+            this.firstSnapshot.TrySetResult();
         }
 
         private void RaiseState(PlaybackStateKind kind, double position, bool force)

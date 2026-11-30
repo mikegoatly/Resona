@@ -9,92 +9,111 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vm="using:Resona.UI.ViewModels"
     x:Name="Root"
-    Height="140"
-    d:DesignHeight="140"
+    Height="100"
+    d:DesignHeight="100"
     d:DesignWidth="1024"
     x:CompileBindings="True"
     x:DataType="vm:PlayerControlsViewModel"
-    Background="#120810"
+    Background="#1D0C19"
     ClipToBounds="False"
     mc:Ignorable="d">
+    <UserControl.Styles>
+        <Style Selector="Button">
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Styles>
     <Design.DataContext>
         <vm:PlayerControlsViewModel />
     </Design.DataContext>
 
     <UserControl.Resources>
-        <x:Double x:Key="SkipButtonSize">75</x:Double>
+        <x:Double x:Key="SkipButtonSize">68</x:Double>
+        <x:Double x:Key="PlayButtonSize">88</x:Double>
+        <x:Double x:Key="SmallButtonSize">48</x:Double>
         <converters:VolumeToFontAwesomeConverter x:Key="VolumeToFontAwesomeConverter" />
     </UserControl.Resources>
 
     <Grid ClipToBounds="False">
-        <Slider
-            Grid.Column="0"
-            Grid.ColumnSpan="3"
-            Margin="131,-15,0,0"
-            VerticalAlignment="Top"
-            ClipToBounds="False"
-            IsEnabled="{Binding CanSeek}"
-            Maximum="1"
-            Minimum="0"
-            Value="{Binding Position, Mode=TwoWay}" />
+        <DockPanel Margin="0,0,4,0" LastChildFill="True">
 
-        <DockPanel
-            Margin="0,30,0,0"
-            Background="#1D0C19"
-            LastChildFill="True">
-            <DockPanel LastChildFill="True">
+            <!--  Cover: tapping it opens the list for whatever is playing  -->
+            <Border
+                Width="92"
+                Height="100"
+                Margin="0,0,8,0"
+                VerticalAlignment="Center"
+                BoxShadow="0 4 10 2 #66000000"
+                ClipToBounds="True"
+                DockPanel.Dock="Left">
+                <Image Source="{Binding Cover^}" Stretch="UniformToFill">
+                    <Interaction.Behaviors>
+                        <EventTriggerBehavior EventName="Tapped">
+                            <InvokeCommandAction Command="{ReflectionBinding ViewModel.NavigateToPlaying, ElementName=Root}" />
+                        </EventTriggerBehavior>
+                    </Interaction.Behaviors>
+                </Image>
+            </Border>
+
+            <!--  Volume and sleep timer, at the far right  -->
+            <StackPanel
+                Margin="8,0,0,0"
+                VerticalAlignment="Center"
+                DockPanel.Dock="Right"
+                Orientation="Horizontal"
+                Spacing="8">
                 <Border
-                    Margin="0,-30,20,0"
-                    Background="Transparent"
-                    BoxShadow="5 0 10 8 #4000"
-                    CornerRadius="0,40,0,0">
-                    <Border
-                        Width="140"
-                        Height="140"
-                        HorizontalAlignment="Left"
-                        BoxShadow="5 0 10 10 Black"
-                        ClipToBounds="True"
-                        CornerRadius="0,40,0,0">
-                        <Image Source="{Binding Cover^}" Stretch="UniformToFill">
-                            <Interaction.Behaviors>
-                                <EventTriggerBehavior EventName="Tapped">
-                                    <InvokeCommandAction Command="{ReflectionBinding ViewModel.NavigateToPlaying, ElementName=Root}" />
-                                </EventTriggerBehavior>
-                            </Interaction.Behaviors>
-                        </Image>
-                    </Border>
+                    Padding="10,2"
+                    VerticalAlignment="Center"
+                    BorderBrush="{StaticResource PrimaryColor}"
+                    BorderThickness="2"
+                    CornerRadius="10"
+                    IsVisible="{Binding SleepOptions.SleepModeActive}">
+                    <TextBlock Text="{Binding SleepOptions.RemainingSleepTime, FallbackValue='1 hour'}" />
                 </Border>
 
-                <StackPanel
-                    Grid.Column="1"
-                    VerticalAlignment="Center"
-                    Orientation="Vertical"
-                    Spacing="5">
-                    <StackPanel.Styles>
-                        <Styles>
-                            <Style Selector="TextBlock">
-                                <Setter Property="TextWrapping" Value="Wrap" />
-                            </Style>
-                        </Styles>
-                    </StackPanel.Styles>
-                    <TextBlock
-                        MaxWidth="480"
-                        Foreground="{StaticResource SecondaryColor}"
-                        MaxLines="2"
-                        Text="{Binding Album}"
-                        TextWrapping="WrapWithOverflow" />
-                    <TextBlock MaxWidth="480" Text="{Binding Title}" />
-                </StackPanel>
-            </DockPanel>
+                <Button
+                    Width="{StaticResource SmallButtonSize}"
+                    Height="{StaticResource SmallButtonSize}"
+                    Classes="primary circle">
+                    <icon:Icon Value="{Binding Volume, Converter={StaticResource VolumeToFontAwesomeConverter}}" />
+                    <Button.Flyout>
+                        <Flyout Placement="TopEdgeAlignedRight">
+                            <StackPanel HorizontalAlignment="Center" Orientation="Vertical">
+                                <icon:Icon FontSize="30" Value="fa-volume-high" />
+                                <Slider
+                                    Height="200"
+                                    Margin="0,5"
+                                    VerticalAlignment="Stretch"
+                                    Maximum="1"
+                                    Minimum="0"
+                                    Orientation="Vertical"
+                                    Value="{Binding Volume}" />
+                                <icon:Icon FontSize="20" Value="fa-volume-off" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
 
+                <Button
+                    Width="{StaticResource SmallButtonSize}"
+                    Height="{StaticResource SmallButtonSize}"
+                    Classes="primary circle">
+                    <icon:Icon Value="fa-stopwatch" />
+                    <Button.Flyout>
+                        <Flyout Placement="TopEdgeAlignedRight">
+                            <local:SleepTimerOptionsView DataContext="{Binding SleepOptions}" />
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </StackPanel>
+
+            <!--  Previous / play-pause / next  -->
             <StackPanel
-                Grid.Column="1"
-                Margin="10"
-                HorizontalAlignment="Right"
+                Margin="16,0,0,0"
                 VerticalAlignment="Center"
+                DockPanel.Dock="Right"
                 Orientation="Horizontal"
-                Spacing="5">
-
+                Spacing="12">
                 <Button
                     Width="{StaticResource SkipButtonSize}"
                     Height="{StaticResource SkipButtonSize}"
@@ -104,14 +123,15 @@
                 </Button>
 
                 <Button
-                    Width="100"
-                    Height="85"
+                    Width="{StaticResource PlayButtonSize}"
+                    Height="{StaticResource PlayButtonSize}"
                     Classes="primary circle"
                     Command="{Binding PlayPauseCommand}"
                     IsEnabled="{Binding CanPlay}">
                     <Button.Styles>
                         <Styles>
                             <Style Selector="icon|Icon">
+                                <Setter Property="FontSize" Value="30" />
                                 <Style Selector="^.playing">
                                     <Setter Property="Value" Value="fa-pause" />
                                 </Style>
@@ -122,7 +142,6 @@
                         </Styles>
                     </Button.Styles>
                     <icon:Icon Classes.paused="{Binding !IsPlaying}" Classes.playing="{Binding IsPlaying}" />
-
                 </Button>
 
                 <Button
@@ -132,64 +151,48 @@
                     Command="{Binding MoveNextCommand}">
                     <icon:Icon Value="fa-forward" />
                 </Button>
+            </StackPanel>
 
-                <StackPanel VerticalAlignment="Center" Orientation="Vertical">
-
-                    <Button
-                        Width="40"
-                        Height="40"
-                        Margin="0,0,0,10"
-                        HorizontalAlignment="Right"
-                        Classes="primary circle">
-                        <icon:Icon Value="{Binding Volume, Converter={StaticResource VolumeToFontAwesomeConverter}}" />
-
-                        <Button.Flyout>
-                            <Flyout Placement="TopEdgeAlignedRight">
-                                <StackPanel HorizontalAlignment="Center" Orientation="Vertical">
-                                    <icon:Icon FontSize="30" Value="fa-volume-high" />
-                                    <Slider
-                                        Height="200"
-                                        Margin="0,5"
-                                        VerticalAlignment="Stretch"
-                                        Maximum="1"
-                                        Minimum="0"
-                                        Orientation="Vertical"
-                                        Value="{Binding Volume}" />
-                                    <icon:Icon FontSize="20" Value="fa-volume-off" />
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-
-                    <DockPanel MinWidth="80" LastChildFill="True">
-                        <Border
-                            Margin="5,0,-15,0"
-                            Padding="5,0,20,0"
-                            VerticalAlignment="Center"
-                            BorderBrush="{StaticResource PrimaryColor}"
-                            BorderThickness="2"
-                            CornerRadius="10"
-                            IsVisible="{Binding SleepOptions.SleepModeActive}">
-
-                            <TextBlock Text="{Binding SleepOptions.RemainingSleepTime, FallbackValue='1 hour'}" />
-                        </Border>
-                        <Button
-                            Width="40"
-                            Height="40"
-                            HorizontalAlignment="Right"
-                            Classes="primary circle">
-                            <icon:Icon Value="fa-stopwatch" />
-
-                            <Button.Flyout>
-                                <Flyout Placement="TopEdgeAlignedRight">
-                                    <local:SleepTimerOptionsView DataContext="{Binding SleepOptions}" />
-                                </Flyout>
-                            </Button.Flyout>
-                        </Button>
-                    </DockPanel>
-                </StackPanel>
+            <!--  Album/book on top, current track underneath  -->
+            <StackPanel
+                VerticalAlignment="Center"
+                Orientation="Vertical"
+                Spacing="4">
+                <TextBlock
+                    FontSize="22"
+                    MaxLines="2"
+                    Text="{Binding Album}"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Foreground="{StaticResource SecondaryColor}"
+                    MaxLines="1"
+                    Text="{Binding Title}"
+                    TextTrimming="CharacterEllipsis" />
             </StackPanel>
         </DockPanel>
+
+        <!--  Progress along the top edge of the bar; seekable for local audio only. Reaches 17px over the page, so pages keep tappable things that far from their bottom edge.  -->
+        <Slider
+            Height="30"
+            MinHeight="0"
+            Margin="0,-17,0,0"
+            VerticalAlignment="Top"
+            ClipToBounds="False"
+            IsEnabled="{Binding CanSeek}"
+            Maximum="1"
+            Minimum="0"
+            Value="{Binding Position, Mode=TwoWay}">
+            <Slider.Resources>
+                <!--
+                    Fluent pads sliders with 15px of invisible but tappable space above and below. Here that would lie
+                    over the page and the buttons, so taps meant for them would lose the listener's place.
+                -->
+                <GridLength x:Key="SliderPreContentMargin">0</GridLength>
+                <GridLength x:Key="SliderPostContentMargin">0</GridLength>
+                <x:Double x:Key="SliderHorizontalHeight">30</x:Double>
+            </Slider.Resources>
+        </Slider>
     </Grid>
 
 </UserControl>

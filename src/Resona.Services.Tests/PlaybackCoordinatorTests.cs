@@ -16,17 +16,94 @@ public sealed class PlaybackCoordinatorTests : IDisposable
 
     public PlaybackCoordinatorTests()
     {
-        this.coordinator = new PlaybackCoordinator(this.local, this.spotify, this.timers, this.time);
+        this.coordinator = this.CreateCoordinator();
     }
+
+    private PlaybackCoordinator CreateCoordinator() => new(this.local, this.spotify, this.timers, this.time);
 
     public void Dispose() => this.coordinator.Dispose();
 
     private async Task GivenSpotifyActiveAsync() => await this.coordinator.PlaySpotifyAsync("spotify:playlist:abc");
 
+    private void GivenDetectionFinds(PlaybackStateKind kind) => this.spotify.OnDetectPlayback = () =>
+    {
+        this.spotify.PushState(kind);
+        return Task.CompletedTask;
+    };
+
     [Fact]
     public void ActiveSource_StartsLocal()
     {
         Assert.Equal(PlaybackSource.Local, this.coordinator.ActiveSource);
+    }
+
+    [Fact]
+    public void Startup_SpotifyAlreadyPlaying_BecomesActiveSource()
+    {
+        // The real player isn't "paused" until it has loaded something, so that mustn't be mistaken for playing
+        this.local.Paused = false;
+        this.GivenDetectionFinds(PlaybackStateKind.Playing);
+
+        using var restarted = this.CreateCoordinator();
+
+        Assert.Equal(PlaybackSource.Spotify, restarted.ActiveSource);
+        Assert.Equal(0, this.spotify.PauseCalls);
+    }
+
+    [Fact]
+    public void Startup_SpotifyPaused_StaysLocal()
+    {
+        this.GivenDetectionFinds(PlaybackStateKind.Paused);
+
+        using var restarted = this.CreateCoordinator();
+
+        Assert.Equal(PlaybackSource.Local, restarted.ActiveSource);
+    }
+
+    [Fact]
+    public void Startup_LocalStartedBeforeSpotifyWasDetected_KeepsLocalAndPausesSpotify()
+    {
+        this.coordinator.Dispose();
+        var detection = new TaskCompletionSource();
+        this.spotify.OnDetectPlayback = () => detection.Task;
+        using var restarted = this.CreateCoordinator();
+        this.local.Paused = false;
+        this.local.PushState(PlaybackStateKind.Playing);
+
+        this.spotify.PushState(PlaybackStateKind.Playing);
+
+        Assert.Equal(PlaybackSource.Local, restarted.ActiveSource);
+        Assert.Equal(1, this.spotify.PauseCalls);
+        Assert.Equal(0, this.local.PauseCalls);
+    }
+
+    [Fact]
+    public void Startup_StaleSpotifyReportAfterLocalWon_IsIgnored()
+    {
+        this.coordinator.Dispose();
+        this.spotify.OnDetectPlayback = () => new TaskCompletionSource().Task;
+        using var restarted = this.CreateCoordinator();
+        this.local.PushState(PlaybackStateKind.Playing);
+        this.spotify.PushState(PlaybackStateKind.Playing);
+        this.spotify.OnDetectPlayback = () => Task.CompletedTask;
+
+        // The pause is reported, then a poll that was already in flight says it's still playing
+        this.spotify.PushState(PlaybackStateKind.Paused);
+        this.spotify.PushState(PlaybackStateKind.Playing);
+
+        Assert.Equal(PlaybackSource.Local, restarted.ActiveSource);
+        Assert.Equal(0, this.local.PauseCalls);
+        Assert.Equal(1, this.spotify.PauseCalls);
+    }
+
+    [Fact]
+    public void Startup_DetectionFails_StaysLocal()
+    {
+        this.spotify.OnDetectPlayback = () => Task.FromException(new InvalidOperationException());
+
+        using var restarted = this.CreateCoordinator();
+
+        Assert.Equal(PlaybackSource.Local, restarted.ActiveSource);
     }
 
     [Fact]

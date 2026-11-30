@@ -17,52 +17,71 @@
         <vm:TrackListViewModel />
     </Design.DataContext>
 
-    <Grid>
-        <Image
-            Opacity="0.3"
-            Source="{Binding Cover^}"
-            Stretch="UniformToFill" />
+    <UserControl.Styles>
+        <!-- The track to resume from is picked out in green -->
+        <Style Selector="Border.track TextBlock.isResume">
+            <Setter Property="Foreground" Value="GreenYellow" />
+        </Style>
+    </UserControl.Styles>
 
-        <Grid.Styles>
-            <Style Selector="TextBlock">
-                <Setter Property="FontSize" Value="28" />
-                <Setter Property="Margin" Value="0,0,0,5" />
+    <Grid Margin="20,74,20,12" ColumnDefinitions="Auto,*">
+        <!-- Cover and details; shrinks to fit short screens (e.g. a landscape phone) -->
+        <Viewbox
+            Grid.Column="0"
+            Margin="0,0,20,0"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            Stretch="Uniform"
+            StretchDirection="DownOnly">
+            <StackPanel Width="240" Spacing="10">
+                <Border
+                    Width="240"
+                    Height="240"
+                    BoxShadow="0 4 12 2 #66000000"
+                    ClipToBounds="True"
+                    CornerRadius="20">
+                    <Image Source="{Binding Cover^}" Stretch="UniformToFill" />
+                </Border>
+                <TextBlock
+                    FontSize="24"
+                    Text="{Binding Name}"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Foreground="{StaticResource SecondaryColor}"
+                    Text="{Binding Artist}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Viewbox>
 
-                <Style Selector="^.playing">
-                    <Setter Property="Foreground" Value="Yellow" />
-                </Style>
+        <!-- Tracks -->
+        <Border
+            Grid.Column="1"
+            Padding="8"
+            Background="{StaticResource PanelColor}"
+            CornerRadius="20">
+            <ScrollViewer>
+                <ItemsControl ItemsSource="{Binding Tracks}">
+                    <Interaction.Behaviors>
+                        <behaviors:AutoScrollToIndexBehavior
+                            CurrentIndex="{Binding CurrentTrack.Index}"
+                            Easing="QuinticEaseOut"
+                            ScrollDuration="0:0:1.0" />
+                    </Interaction.Behaviors>
 
-                <Style Selector="^.isResume">
-                    <Setter Property="Foreground" Value="GreenYellow" />
-                </Style>
-            </Style>
-        </Grid.Styles>
-        <ScrollViewer Margin="80,20">
-            <ItemsControl ItemsSource="{Binding Tracks}">
-                <Interaction.Behaviors>
-                    <behaviors:AutoScrollToIndexBehavior
-                        CurrentIndex="{Binding CurrentTrack.Index}"
-                        Easing="QuinticEaseOut"
-                        ScrollDuration="0:0:1.0" />
-                </Interaction.Behaviors>
-
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Background="Transparent">
-                            <Interaction.Behaviors>
-                                <EventTriggerBehavior EventName="Tapped">
-                                    <InvokeCommandAction Command="{ReflectionBinding ViewModel.PlayTrack, ElementName=Root}" CommandParameter="{Binding}" />
-                                </EventTriggerBehavior>
-                            </Interaction.Behaviors>
-                            <TextBlock
-                                HorizontalAlignment="Center"
-                                Classes.isResume="{Binding IsResumeTrack}"
-                                Classes.playing="{Binding IsPlaying}"
-                                Text="{Binding Title}" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AudioTrackViewModel">
+                            <Border Classes="track" Classes.playing="{Binding IsPlaying}">
+                                <Interaction.Behaviors>
+                                    <EventTriggerBehavior EventName="Tapped">
+                                        <InvokeCommandAction Command="{ReflectionBinding ViewModel.PlayTrack, ElementName=Root}" CommandParameter="{Binding}" />
+                                    </EventTriggerBehavior>
+                                </Interaction.Behaviors>
+                                <TextBlock Classes.isResume="{Binding IsResumeTrack}" Text="{Binding Title}" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
     </Grid>
 </UserControl>

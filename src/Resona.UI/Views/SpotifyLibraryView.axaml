@@ -18,7 +18,7 @@
     </Design.DataContext>
 
     <Grid>
-        <ScrollViewer MaxWidth="800" Margin="20,20,20,20">
+        <ScrollViewer MaxWidth="800" Margin="20,80,20,20">
             <ItemsControl Background="Transparent" ItemsSource="{Binding Items}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>

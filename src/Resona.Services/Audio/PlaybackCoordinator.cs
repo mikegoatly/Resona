@@ -51,6 +51,10 @@ namespace Resona.Services.Audio
 
         private DateTimeOffset ignoreSpotifyPlayingUntil = DateTimeOffset.MinValue;
 
+        // Tracked from state changes because IPlayerService.Paused is false before anything has been loaded
+        private volatile bool localPlaying;
+        private volatile bool detectingSpotify;
+
         public PlaybackCoordinator(IPlayerService localPlayer, ISpotifyPlaybackService spotify, ITimerManager timerManager, TimeProvider timeProvider)
         {
             this.localPlayer = localPlayer;
@@ -60,9 +64,7 @@ namespace Resona.Services.Audio
             timerManager.SleepTimerCompleted += this.OnSleepTimerCompleted;
 
             this.subscriptions = new System.Reactive.Disposables.CompositeDisposable(
-                localPlayer.PlaybackStateChanged
-                    .Where(s => s.Kind == PlaybackStateKind.Playing)
-                    .Subscribe(_ => this.OnLocalPlaying()),
+                localPlayer.PlaybackStateChanged.Subscribe(this.OnLocalState),
                 // Only Spotify *starting* to play counts as a takeover. Polls and the position tracker keep re-reporting
                 // Playing, so if pausing Spotify failed when local playback took over, those repeats must not take back.
                 spotify.PlaybackStateChanged
@@ -70,6 +72,10 @@ namespace Resona.Services.Audio
                     .DistinctUntilChanged()
                     .Where(kind => kind == PlaybackStateKind.Playing)
                     .Subscribe(_ => this.OnSpotifyPlaying()));
+
+            // Spotify keeps playing while Resona restarts (e.g. after an app update). Must come after the subscriptions
+            // above, which are what pick up the result.
+            FireAndForget(this.DetectSpotifyPlaybackAsync(), "startup check");
         }
 
         public PlaybackSource ActiveSource => this.activeSourceChanged.Value;
@@ -148,6 +154,28 @@ namespace Resona.Services.Audio
             this.activeSourceChanged.Dispose();
         }
 
+        private async Task DetectSpotifyPlaybackAsync()
+        {
+            this.detectingSpotify = true;
+            try
+            {
+                await this.spotify.DetectPlaybackAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                this.detectingSpotify = false;
+            }
+        }
+
+        private void OnLocalState(PlaybackState state)
+        {
+            this.localPlaying = state.Kind == PlaybackStateKind.Playing;
+            if (this.localPlaying)
+            {
+                this.OnLocalPlaying();
+            }
+        }
+
         private void OnLocalPlaying()
         {
             lock (this.gate)
@@ -167,6 +195,7 @@ namespace Resona.Services.Audio
 
         private void OnSpotifyPlaying()
         {
+            bool localWins;
             lock (this.gate)
             {
                 if (this.ActiveSource != PlaybackSource.Local || this.timeProvider.GetUtcNow() < this.ignoreSpotifyPlayingUntil)
@@ -174,11 +203,29 @@ namespace Resona.Services.Audio
                     return;
                 }
 
-                logger.Information("Spotify playback started elsewhere; pausing the local player");
-                this.activeSourceChanged.OnNext(PlaybackSource.Spotify);
+                // Spotify was playing all along and local playback was started before we found out: the local choice
+                // is the newer one, so it wins
+                localWins = this.detectingSpotify && this.localPlaying;
+                if (localWins)
+                {
+                    logger.Information("Spotify was already playing at startup but local playback has started; pausing Spotify");
+                    this.ignoreSpotifyPlayingUntil = this.timeProvider.GetUtcNow() + SpotifyStateGracePeriod;
+                }
+                else
+                {
+                    logger.Information("Spotify is playing (started elsewhere, or before Resona started); pausing the local player");
+                    this.activeSourceChanged.OnNext(PlaybackSource.Spotify);
+                }
             }
 
-            this.localPlayer.Pause();
+            if (localWins)
+            {
+                FireAndForget(this.spotify.PauseAsync(), "pause");
+            }
+            else
+            {
+                this.localPlayer.Pause();
+            }
         }
 
         private void OnSleepTimerCompleted()

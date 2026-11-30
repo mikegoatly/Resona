@@ -113,6 +113,10 @@ public sealed class RecordingSpotifyPlaybackService : ISpotifyPlaybackService
 
     public bool PlaySucceeds { get; set; } = true;
 
+    /// <summary>What the startup check does, e.g. push a state or stay pending. Finds nothing by default.</summary>
+    public Func<Task> OnDetectPlayback { get; set; } = () => Task.CompletedTask;
+
+    public Task DetectPlaybackAsync(CancellationToken cancellationToken = default) => this.OnDetectPlayback();
     public Task<bool> PlayAsync(string contextUri, int? trackIndex = null, CancellationToken cancellationToken = default) { this.PlayedContexts.Add(contextUri + FakeSpotifyWebApiClient.IndexSuffix(trackIndex)); return Task.FromResult(this.PlaySucceeds); }
     public Task PauseAsync(CancellationToken cancellationToken = default) { this.PauseCalls++; return Task.CompletedTask; }
     public Task ResumeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

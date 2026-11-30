@@ -53,6 +53,9 @@ namespace Resona.UI.ViewModels
 
             this.ConnectDeviceCommand = ReactiveCommand.CreateFromTask<BluetoothDevice>(
                 x => this.bluetoothService.ConnectAsync(x, default));
+
+            this.DisconnectDeviceCommand = ReactiveCommand.CreateFromTask<BluetoothDevice>(
+                x => this.bluetoothService.DisconnectAsync(x, default));
         }
 
         private async void BluetoothDeviceDisconnected(Unit unit)
@@ -81,6 +84,7 @@ namespace Resona.UI.ViewModels
         }
 
         public ReactiveCommand<BluetoothDevice, Unit> ConnectDeviceCommand { get; }
+        public ReactiveCommand<BluetoothDevice, Unit> DisconnectDeviceCommand { get; }
         public ObservableCollection<BluetoothDevice> BluetoothDevices { get; } = new ObservableCollection<BluetoothDevice>();
 
         [Reactive]

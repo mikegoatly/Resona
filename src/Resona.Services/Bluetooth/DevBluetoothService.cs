@@ -52,6 +52,13 @@ namespace Resona.Services.Bluetooth
             this.OnDeviceConnected(device);
         }
 
+        public override Task DisconnectAsync(BluetoothDevice device, CancellationToken cancellationToken)
+        {
+            device.Status = DeviceStatus.NotConnected;
+            this.OnDeviceDisconnected();
+            return Task.CompletedTask;
+        }
+
         private void ScanTimerTicked(object? state)
         {
             if (++this.scanCount == 2)

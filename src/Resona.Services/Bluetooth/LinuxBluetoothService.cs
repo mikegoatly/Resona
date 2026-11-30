@@ -17,6 +17,7 @@ namespace Resona.Services.Bluetooth
 
         Task StartScanningAsync(CancellationToken cancellationToken);
         Task ConnectAsync(BluetoothDevice device, CancellationToken cancellationToken);
+        Task DisconnectAsync(BluetoothDevice device, CancellationToken cancellationToken);
         Task<IReadOnlyList<BluetoothDevice>> GetKnownDevicesAsync(CancellationToken cancellationToken);
         Task StopScanningAsync(CancellationToken cancellationToken);
 
@@ -104,6 +105,30 @@ namespace Resona.Services.Bluetooth
             catch (Exception ex)
             {
                 logger.Error(ex, "Error connecting to device");
+            }
+            finally
+            {
+                await this.RefreshDeviceStateAsync(device);
+            }
+        }
+
+        public override async Task DisconnectAsync(BluetoothDevice device, CancellationToken cancellationToken)
+        {
+            using var nameContext = LogContext.PushProperty("Name", device.Name);
+            using var macContext = LogContext.PushProperty("Mac", device.Address);
+
+            try
+            {
+                var bluezDevice = await (await this.GetAdapterAsync()).GetDeviceAsync(device.Address);
+                if (bluezDevice != null && await bluezDevice.GetConnectedAsync())
+                {
+                    logger.Information("Disconnecting device");
+                    await bluezDevice.DisconnectAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Error disconnecting device");
             }
             finally
             {

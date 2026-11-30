@@ -126,6 +126,24 @@ internal static class KioskPolicy
         Log.Info(AndroidLog.Tag, "Kiosk: policy applied");
     }
 
+    /// <summary>
+    /// Bluetooth pairing that needs the user's consent (most speakers) shows Settings' BluetoothPairingDialog, which lock
+    /// task blocks; only system apps can confirm pairing programmatically. While pairing, Settings is added to the lock
+    /// task packages so that dialog can appear, then removed again. No-op unless the kiosk is active.
+    /// </summary>
+    public static void AllowPairingDialog(Context context, bool allow)
+    {
+        if (!IsActive(context))
+        {
+            return;
+        }
+
+        var package = context.PackageName!;
+        string[] packages = allow ? [package, "com.android.settings"] : [package];
+        GetManager(context).SetLockTaskPackages(ResonaDeviceAdminReceiver.GetComponent(context), packages);
+        Log.Info(AndroidLog.Tag, $"Kiosk: pairing dialog {(allow ? "allowed" : "blocked")}");
+    }
+
     /// <summary>Number of apps Resona currently has hidden.</summary>
     public static int HiddenCount(Context context) => GetHidden(context).Count;
 

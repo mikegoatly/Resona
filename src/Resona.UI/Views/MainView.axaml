@@ -38,8 +38,13 @@
             </EventTriggerBehavior>
         </Interaction.Behaviors>
 
-
-        <rxui:RoutedViewHost Router="{Binding Router}">
+        <!--
+            Pages fill the area under the top bar too, so the home tiles and library covers can use the full height.
+            Pages that mustn't overlap the bar's buttons leave their own margin at the top.
+        -->
+        <rxui:RoutedViewHost
+            Grid.Row="0"
+            Router="{Binding Router}">
             <rxui:RoutedViewHost.PageTransition>
                 <CompositePageTransition>
                     <CrossFade Duration="0:00:00.100" />
@@ -47,58 +52,43 @@
             </rxui:RoutedViewHost.PageTransition>
         </rxui:RoutedViewHost>
 
-        <DockPanel Margin="15" LastChildFill="True">
-            <DockPanel.Styles>
-                <Style Selector="DockPanel > :is(Control)">
-                    <Setter Property="Margin" Value="2" />
-                </Style>
-                <Style Selector="DockPanel > TextBlock">
-                    <Setter Property="VerticalAlignment" Value="Center" />
-                </Style>
-            </DockPanel.Styles>
-
-            <Button
-                VerticalAlignment="Top"
-                Classes="primary circle bounce"
-                Classes.bounce-hidden="{Binding !CanGoBack}"
-                Classes.bounce-visible="{Binding CanGoBack}"
-                Command="{Binding GoBack}">
-                <!--
-                    Default the back button to scaled out so it doesn't appear
-                    for a short time when the app loads
-                -->
-                <Button.RenderTransform>
-                    <ScaleTransform ScaleX="0" ScaleY="0" />
-                </Button.RenderTransform>
-                <icon:Icon Value="fa-arrow-left" />
-            </Button>
-
-            <Grid HorizontalAlignment="Right" VerticalAlignment="Stretch">
-
-                <Grid VerticalAlignment="Top" ColumnDefinitions="*,Auto">
-                    <Button Grid.Column="1" Classes="danger circle">
-                        <icon:Icon Value="fa-power-off" />
-                        <Button.Flyout>
-                            <Flyout Placement="BottomEdgeAlignedRight">
-                                <local:PowerOptions />
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                    <local:BatteryView
-                        Grid.Column="0"
-                        Margin="0,0,5,0"
-                        VerticalAlignment="Top" />
-                </Grid>
+        <!-- Top bar, drawn over the page: back on the left; battery, settings and power on the right -->
+        <DockPanel
+            Grid.Row="0"
+            Height="70"
+            VerticalAlignment="Top"
+            Margin="15,8,15,0"
+            LastChildFill="True">
+            <StackPanel
+                VerticalAlignment="Center"
+                DockPanel.Dock="Right"
+                Orientation="Horizontal"
+                Spacing="10">
+                <local:BatteryView VerticalAlignment="Center" />
                 <Button
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Bottom"
                     Classes="secondary circle"
-                    Classes.bounce-hidden="{Binding !ShowSettingsButton}"
-                    Classes.bounce-visible="{Binding ShowSettingsButton}"
-                    Command="{Binding NavigateToSettingsCommand}">
+                    Command="{Binding NavigateToSettingsCommand}"
+                    IsVisible="{Binding ShowSettingsButton}">
                     <icon:Icon Value="fa-gear" />
                 </Button>
-            </Grid>
+                <Button Classes="danger circle">
+                    <icon:Icon Value="fa-power-off" />
+                    <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedRight">
+                            <local:PowerOptions />
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </StackPanel>
+
+            <Button
+                HorizontalAlignment="Left"
+                VerticalAlignment="Center"
+                Classes="primary circle"
+                Command="{Binding GoBack}"
+                IsVisible="{Binding CanGoBack}">
+                <icon:Icon Value="fa-arrow-left" />
+            </Button>
         </DockPanel>
 
         <local:PlayerControlsView Grid.Row="1" />

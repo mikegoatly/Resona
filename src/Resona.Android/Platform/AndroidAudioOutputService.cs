@@ -5,21 +5,25 @@ using Android.Media;
 using Android.Util;
 
 using Resona.Services.Audio;
+using Resona.Services.Bluetooth;
 
 namespace Resona.Android.Platform;
 
 /// <summary>
 /// Android routes audio output itself (wired/USB, then Bluetooth, then the built-in speaker), so this only reports
-/// which outputs are available and which one the system is using; choosing one is not supported.
+/// which outputs are available and which one the system is using. The one choice that can be honoured is the built-in
+/// speaker: connected Bluetooth devices are disconnected so Android falls back to it.
 /// </summary>
 internal sealed class AndroidAudioOutputService : IAudioOutputService
 {
 
     private readonly AudioManager audioManager;
+    private readonly IBluetoothService bluetoothService;
     private readonly ReplaySubject<IReadOnlyList<AudioDevice>> audioOutputs = new(1);
 
-    public AndroidAudioOutputService(Context context)
+    public AndroidAudioOutputService(Context context, IBluetoothService bluetoothService)
     {
+        this.bluetoothService = bluetoothService;
         this.audioManager = (AudioManager)context.GetSystemService(Context.AudioService)!;
         this.audioManager.RegisterAudioDeviceCallback(new DeviceCallback(this), null);
         this.Refresh();
@@ -27,10 +31,20 @@ internal sealed class AndroidAudioOutputService : IAudioOutputService
 
     public IObservable<IReadOnlyList<AudioDevice>> AudioOutputs => this.audioOutputs;
 
-    public Task SetActiveDeviceAsync(AudioDevice device, CancellationToken cancellationToken)
+    public async Task SetActiveDeviceAsync(AudioDevice device, CancellationToken cancellationToken)
     {
-        Log.Info(AndroidLog.Tag, $"Audio output selection is automatic on Android; ignoring request for {device.FriendlyName}");
-        return Task.CompletedTask;
+        if (device.Kind != AudioDeviceKind.Speaker)
+        {
+            Log.Info(AndroidLog.Tag, $"Audio output selection is automatic on Android; ignoring request for {device.FriendlyName}");
+            return;
+        }
+
+        Log.Info(AndroidLog.Tag, "Speaker requested: disconnecting Bluetooth audio devices");
+        var devices = await this.bluetoothService.GetKnownDevicesAsync(cancellationToken);
+        foreach (var connected in devices.Where(d => d.Status == DeviceStatus.Connected))
+        {
+            await this.bluetoothService.DisconnectAsync(connected, cancellationToken);
+        }
     }
 
     private void Refresh()

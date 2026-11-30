@@ -15,7 +15,7 @@ internal static class AndroidPlatformServiceCollectionExtensions
     public static IServiceCollection AddAndroidPlatformServices(this IServiceCollection services, Context context)
     {
         services.AddSingleton<IBluetoothService>(_ => new AndroidBluetoothService(context));
-        services.AddSingleton<IAudioOutputService>(_ => new AndroidAudioOutputService(context));
+        services.AddSingleton<IAudioOutputService>(sp => new AndroidAudioOutputService(context, sp.GetRequiredService<IBluetoothService>()));
         // Created now, not lazily: constructing it is what configures Serilog, and until then every log is dropped
         // (matching the Linux/dev registrations)
         services.AddSingleton<ILogService>(new AndroidLogService());

@@ -122,35 +122,6 @@
 	</Style>
 
 	<Style Selector="Button">
-		<Style Selector="^.bounce-hidden">
-			<Style.Animations>
-				<Animation Duration="0:0:0.2" FillMode="Both" Easing="SineEaseIn">
-					<KeyFrame Cue="100%">
-						<Setter Property="ScaleTransform.ScaleX" Value="0"/>
-						<Setter Property="ScaleTransform.ScaleY" Value="0"/>
-					</KeyFrame>
-				</Animation>
-			</Style.Animations>
-		</Style>
-
-		<Style Selector="^.bounce-visible">
-			<Style.Animations>
-				<Animation Duration="0:0:0.3" FillMode="Both"  Easing="BackEaseOut">
-					<!-- Forcing the value at 80% to be 0.9 allows for a slightly softer back ease animation -->
-					<KeyFrame Cue="80%">
-						<Setter Property="ScaleTransform.ScaleX" Value="0.9"/>
-						<Setter Property="ScaleTransform.ScaleY" Value="0.9"/>
-					</KeyFrame>
-					<KeyFrame Cue="100%">
-						<Setter Property="ScaleTransform.ScaleX" Value="1"/>
-						<Setter Property="ScaleTransform.ScaleY" Value="1"/>
-					</KeyFrame>
-				</Animation>
-			</Style.Animations>
-		</Style>
-
-
-
 		<Style Selector="^.primary">
 			<Setter Property="Background" Value="{StaticResource PrimaryColor}" />
 			<Setter Property="BorderBrush" Value="{StaticResource PrimaryColorDark}" />
@@ -224,6 +195,23 @@
 			<Style Selector="^.circle:disabled > Border">
 				<Setter Property="BoxShadow" Value="0 0 0 0 #99000000" />
 			</Style>
+		</Style>
+	</Style>
+
+	<!-- A row in a track/song list; the playing one is a filled pill -->
+	<Style Selector="Border.track">
+		<Setter Property="Padding" Value="16,6" />
+		<Setter Property="Margin" Value="0,1" />
+		<Setter Property="CornerRadius" Value="14" />
+		<Setter Property="Background" Value="Transparent" />
+
+		<Style Selector="^.playing">
+			<Setter Property="Background" Value="{StaticResource PrimaryColor}" />
+		</Style>
+
+		<Style Selector="^ TextBlock">
+			<Setter Property="FontSize" Value="22" />
+			<Setter Property="TextTrimming" Value="CharacterEllipsis" />
 		</Style>
 	</Style>
 </Styles>

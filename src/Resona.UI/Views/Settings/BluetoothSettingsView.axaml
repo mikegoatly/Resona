@@ -92,6 +92,19 @@
 								Classes.connected="{Binding Status, Converter={StaticResource EnumToBoolConverter}, ConverterParameter={x:Static devices:DeviceStatus.Connected}}"
 								Classes.disconnected="{Binding Status, Converter={StaticResource EnumToBoolConverter}, ConverterParameter={x:Static devices:DeviceStatus.NotConnected}}"
 								Classes.connecting="{Binding Status, Converter={StaticResource EnumToBoolConverter}, ConverterParameter={x:Static devices:DeviceStatus.Connecting}}">
+							<DockPanel LastChildFill="True">
+							<!-- Only on the connected device: drops it so sound goes back to the built-in speaker -->
+							<Button DockPanel.Dock="Right"
+									Margin="5"
+									Padding="12,0"
+									VerticalAlignment="Stretch"
+									VerticalContentAlignment="Center"
+									Classes="primary"
+									Command="{ReflectionBinding ViewModel.DisconnectDeviceCommand, ElementName=Root}"
+									CommandParameter="{Binding}"
+									IsVisible="{Binding Status, Converter={StaticResource EnumToBoolConverter}, ConverterParameter={x:Static devices:DeviceStatus.Connected}}">
+								<TextBlock Text="Disconnect" />
+							</Button>
 							<Button Background="Transparent"
 									Command="{ReflectionBinding ViewModel.ConnectDeviceCommand, ElementName=Root}"
 									CommandParameter="{Binding}"
@@ -104,6 +117,7 @@
 									<TextBlock Text="{Binding Name}"/>
 								</DockPanel>
 							</Button>
+							</DockPanel>
 						</Border>
 					</DataTemplate>
 				</ItemsControl.ItemTemplate>

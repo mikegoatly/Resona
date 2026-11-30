@@ -6,7 +6,7 @@
              x:Class="Resona.UI.Views.Settings.SettingsView"
 			 x:CompileBindings="True"
              xmlns:local="using:Resona.UI.Views.Settings">
-	<Grid Margin="80,20" MaxWidth="800">
+	<Grid Margin="20,80,20,17" MaxWidth="800">
 		<Border
 	BorderBrush="{StaticResource PrimaryColorDark}"
 	BorderThickness="2"

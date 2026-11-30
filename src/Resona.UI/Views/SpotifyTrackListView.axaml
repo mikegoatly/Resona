@@ -18,85 +18,110 @@
         <vm:SpotifyTrackListViewModel />
     </Design.DataContext>
 
+    <UserControl.Styles>
+        <!-- Songs Spotify can't play are faded -->
+        <Style Selector="Border.track.unplayable">
+            <Setter Property="Opacity" Value="0.4" />
+        </Style>
+    </UserControl.Styles>
+
     <Grid>
-        <Image
-            Opacity="0.3"
-            Source="{Binding Cover^}"
-            Stretch="UniformToFill" />
+        <Grid Margin="20,74,20,12" ColumnDefinitions="Auto,*">
+            <!-- Cover and details; shrinks to fit short screens (e.g. a landscape phone) -->
+            <Viewbox
+                Grid.Column="0"
+                Margin="0,0,20,0"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Stretch="Uniform"
+                StretchDirection="DownOnly">
+                <StackPanel Width="240" Spacing="10">
+                    <Border
+                        Width="240"
+                        Height="240"
+                        BoxShadow="0 4 12 2 #66000000"
+                        ClipToBounds="True"
+                        CornerRadius="20">
+                        <Image Source="{Binding Cover^}" Stretch="UniformToFill" />
+                    </Border>
+                    <TextBlock
+                        FontSize="24"
+                        Text="{Binding Name}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Foreground="{StaticResource SecondaryColor}"
+                        Text="{Binding Item.Model.Owner, FallbackValue=''}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Viewbox>
 
-        <Grid.Styles>
-            <Style Selector="TextBlock">
-                <Setter Property="FontSize" Value="28" />
-                <Setter Property="Margin" Value="0,0,0,5" />
-
-                <Style Selector="^.playing">
-                    <Setter Property="Foreground" Value="Yellow" />
-                </Style>
-
-                <Style Selector="^.unplayable">
-                    <Setter Property="Opacity" Value="0.4" />
-                </Style>
-            </Style>
-        </Grid.Styles>
-
-        <ScrollViewer Margin="80,20">
-            <ItemsControl ItemsSource="{Binding Tracks}">
-                <Interaction.Behaviors>
-                    <behaviors:AutoScrollToIndexBehavior
-                        CurrentIndex="{Binding CurrentTrack.Index}"
-                        Easing="QuinticEaseOut"
-                        ScrollDuration="0:0:1.0" />
-                </Interaction.Behaviors>
-
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:SpotifyTrackViewModel">
-                        <StackPanel Background="Transparent">
+            <!-- Songs -->
+            <Border
+                Grid.Column="1"
+                Padding="8"
+                Background="{StaticResource PanelColor}"
+                CornerRadius="20">
+                <Grid>
+                    <ScrollViewer>
+                        <ItemsControl ItemsSource="{Binding Tracks}">
                             <Interaction.Behaviors>
-                                <EventTriggerBehavior EventName="Tapped">
-                                    <InvokeCommandAction Command="{ReflectionBinding ViewModel.PlayTrack, ElementName=Root}" CommandParameter="{Binding}" />
-                                </EventTriggerBehavior>
+                                <behaviors:AutoScrollToIndexBehavior
+                                    CurrentIndex="{Binding CurrentTrack.Index}"
+                                    Easing="QuinticEaseOut"
+                                    ScrollDuration="0:0:1.0" />
                             </Interaction.Behaviors>
-                            <TextBlock
-                                HorizontalAlignment="Center"
-                                Classes.playing="{Binding IsPlaying}"
-                                Classes.unplayable="{Binding !IsPlayable}"
-                                Text="{Binding Title}"
-                                TextAlignment="Center"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
 
-        <TextBlock
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            IsVisible="{Binding IsLoading}"
-            Opacity="0.7"
-            Text="Loading songs..." />
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SpotifyTrackViewModel">
+                                    <Border
+                                        Classes="track"
+                                        Classes.playing="{Binding IsPlaying}"
+                                        Classes.unplayable="{Binding !IsPlayable}">
+                                        <Interaction.Behaviors>
+                                            <EventTriggerBehavior EventName="Tapped">
+                                                <InvokeCommandAction Command="{ReflectionBinding ViewModel.PlayTrack, ElementName=Root}" CommandParameter="{Binding}" />
+                                            </EventTriggerBehavior>
+                                        </Interaction.Behaviors>
+                                        <TextBlock Text="{Binding Title}" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
 
-        <!-- Spotify won't list this playlist's songs (or they couldn't be fetched): offer to play it all instead -->
-        <StackPanel
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            IsVisible="{Binding SongsUnavailable}"
-            Spacing="20">
-            <Button
-                Padding="40,20"
-                HorizontalAlignment="Center"
-                Command="{Binding PlayAll}"
-                FontSize="32">
-                <TextBlock Margin="0" Text="{Binding Name, StringFormat='Play {0}'}" />
-            </Button>
-            <TextBlock
-                MaxWidth="600"
-                FontSize="18"
-                Opacity="0.7"
-                Text="Spotify only shares the songs in playlists you made. Save a copy of this playlist in Spotify to see them here."
-                TextAlignment="Center"
-                TextWrapping="Wrap" />
-        </StackPanel>
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding IsLoading}"
+                        Opacity="0.7"
+                        Text="Loading songs..." />
+
+                    <!-- Spotify won't list this playlist's songs (or they couldn't be fetched): offer to play it all instead -->
+                    <StackPanel
+                        Margin="20"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsVisible="{Binding SongsUnavailable}"
+                        Spacing="20">
+                        <Button
+                            Padding="40,20"
+                            HorizontalAlignment="Center"
+                            Classes="primary"
+                            Command="{Binding PlayAll}"
+                            CornerRadius="20">
+                            <TextBlock FontSize="30" Text="{Binding Name, StringFormat='Play {0}'}" />
+                        </Button>
+                        <TextBlock
+                            MaxWidth="460"
+                            FontSize="18"
+                            Opacity="0.7"
+                            Text="Spotify only shares the songs in playlists you made. Save a copy of this playlist in Spotify to see them here."
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
 
         <views:SpotifyMessageView DataContext="{Binding Messages}" />
     </Grid>

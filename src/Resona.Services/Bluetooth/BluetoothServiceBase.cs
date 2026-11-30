@@ -88,6 +88,7 @@ namespace Resona.Services.Bluetooth
 
         public abstract Task StartScanningAsync(CancellationToken cancellationToken);
         public abstract Task ConnectAsync(BluetoothDevice device, CancellationToken cancellationToken);
+        public abstract Task DisconnectAsync(BluetoothDevice device, CancellationToken cancellationToken);
         public abstract Task<IReadOnlyList<BluetoothDevice>> GetKnownDevicesAsync(CancellationToken cancellationToken);
         public abstract Task StopScanningAsync(CancellationToken cancellationToken);
         public abstract Task ForgetDeviceAsync(BluetoothDevice device, CancellationToken cancellationToken);

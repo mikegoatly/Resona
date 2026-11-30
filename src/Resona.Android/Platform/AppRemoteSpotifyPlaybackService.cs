@@ -23,7 +23,8 @@ namespace Resona.Android.Platform;
 /// Remote SDK. Unlike the Web API this can wake the Spotify app on demand, which matters under lock task where the
 /// app is otherwise never in the foreground.
 /// <para>
-/// Connection is lazy (first command) and re-established by the next command after a disconnect. Failures never
+/// Connection is lazy (first command, or at startup if something is already playing) and re-established by the next
+/// command after a disconnect. Failures never
 /// propagate to callers; they're logged and published on <see cref="ErrorOccurred"/>.
 /// </para>
 /// </summary>
@@ -41,9 +42,17 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
     private readonly Subject<SpotifyNowPlaying?> nowPlayingChanged = new();
     private readonly Subject<SpotifyPlaybackError> errorOccurred = new();
 
+    private readonly SpotifyContextTracker playContext = new();
+
+    // Completes when the Spotify app first reports its player state
+    private readonly TaskCompletionSource firstPlayerState = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // Cancelled by the first real command, so it never has to wait for the startup check's connection attempt
+    private readonly CancellationTokenSource startupConnect = new();
+
     private SpotifyAppRemote? remote;
     private Subscription? stateSubscription;
-    private string? lastContextUri;
+    private Subscription? contextSubscription;
     private string? lastTrackUri;
     private volatile bool paused = true;
     private volatile bool disposed;
@@ -112,14 +121,54 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
             : null;
     }
 
-    public Task<bool> PlayAsync(string contextUri, int? trackIndex = null, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Connecting launches the Spotify app, so this only connects when the phone is already playing something, and
+    /// never shows Spotify's authorization view. The player state subscription then reports what's playing.
+    /// </summary>
+    public async Task DetectPlaybackAsync(CancellationToken cancellationToken = default)
     {
-        this.lastContextUri = contextUri;
+        try
+        {
+            if (this.AudioManager is not { IsMusicActive: true })
+            {
+                return;
+            }
 
-        // SkipToIndex starts the given playlist/album at that position, so it doubles as "play from this song"
-        return trackIndex is { } index
-            ? this.RunAsync("play", player => player.SkipToIndex(contextUri, index), cancellationToken)
-            : this.RunAsync("play", player => player.Play(contextUri), cancellationToken);
+            logger.Information("Audio is already playing at startup; checking whether it's Spotify");
+            using var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, this.startupConnect.Token);
+            if (await this.EnsureConnectedAsync(connecting.Token, quiet: true).ConfigureAwait(false) is not null)
+            {
+                // However long it takes: until then it isn't known whether Spotify was already playing
+                await this.firstPlayerState.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (System.OperationCanceledException)
+        {
+            logger.Information("Stopped checking whether Spotify is already playing");
+        }
+        catch (Exception ex)
+        {
+            logger.Warning(ex, "Failed to check whether Spotify is already playing");
+        }
+    }
+
+    public async Task<bool> PlayAsync(string contextUri, int? trackIndex = null, CancellationToken cancellationToken = default)
+    {
+        var succeeded = false;
+        this.playContext.BeginPlay(contextUri);
+        try
+        {
+            // SkipToIndex starts the given playlist/album at that position, so it doubles as "play from this song"
+            succeeded = await (trackIndex is { } index
+                ? this.RunAsync("play", player => player.SkipToIndex(contextUri, index), cancellationToken)
+                : this.RunAsync("play", player => player.Play(contextUri), cancellationToken)).ConfigureAwait(false);
+            return succeeded;
+        }
+        finally
+        {
+            this.playContext.EndPlay(contextUri, succeeded);
+            this.PostToMain(this.RefreshCurrentContext);
+        }
     }
 
     public Task PauseAsync(CancellationToken cancellationToken = default) =>
@@ -145,6 +194,7 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
         }
 
         this.disposed = true;
+        this.startupConnect.Cancel();
         this.DropConnection();
         this.position.Dispose();
         this.nowPlayingChanged.Dispose();
@@ -156,6 +206,7 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
     {
         try
         {
+            this.startupConnect.Cancel();
             var appRemote = await this.EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
             if (appRemote is null)
             {
@@ -199,8 +250,11 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
         }
     }
 
-    /// <summary>Returns the connected remote, connecting (on the main thread) if needed. Null if the connection failed (already reported).</summary>
-    private async Task<SpotifyAppRemote?> EnsureConnectedAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Returns the connected remote, connecting (on the main thread) if needed. Null if the connection failed (already
+    /// reported, or only logged when <paramref name="quiet"/>, which also never shows Spotify's authorization view).
+    /// </summary>
+    private async Task<SpotifyAppRemote?> EnsureConnectedAsync(CancellationToken cancellationToken, bool quiet = false)
     {
         await this.connectLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -218,7 +272,11 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
             if (string.IsNullOrWhiteSpace(clientId))
             {
                 logger.Warning("Spotify client id is not configured; cannot connect to the Spotify app");
-                this.errorOccurred.OnNext(SpotifyPlaybackError.NotConnected);
+                if (!quiet)
+                {
+                    this.errorOccurred.OnNext(SpotifyPlaybackError.NotConnected);
+                }
+
                 return null;
             }
 
@@ -229,12 +287,12 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
                 {
                     var connectionParams = new ConnectionParams.Builder(clientId)
                         .SetRedirectUri(SpotifyAuthService.RedirectUri)
-                        .ShowAuthView(true)
+                        .ShowAuthView(!quiet)
                         .Build();
                     // Spotify's one-time authorization view can only be launched from an activity; with the application
                     // context the SDK fails immediately with "Explicit user authorization is required"
                     var activity = ForegroundActivity.Current;
-                    if (activity is null)
+                    if (activity is null && !quiet)
                     {
                         logger.Warning("Resona has no foreground activity; Spotify's authorization view can't be shown if needed");
                     }
@@ -249,7 +307,7 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
 
             try
             {
-                var connected = await connection.Task.WaitAsync(ConnectTimeout, cancellationToken).ConfigureAwait(false);
+                var connected = await connection.Task.WaitAsync(quiet ? CommandTimeout : ConnectTimeout, cancellationToken).ConfigureAwait(false);
                 this.remote = connected;
                 this.PostToMain(() => this.Subscribe(connected));
                 logger.Information("Connected to the Spotify app");
@@ -257,12 +315,18 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
             }
             catch (System.OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                this.DisconnectIfLate(connection.Task);
                 throw;
             }
             catch (Exception ex)
             {
+                this.DisconnectIfLate(connection.Task);
                 logger.Warning(ex, "Failed to connect to the Spotify app");
-                this.Report((ex as SpotifyAppRemoteException)?.Error, ex);
+                if (!quiet)
+                {
+                    this.Report((ex as SpotifyAppRemoteException)?.Error, ex);
+                }
+
                 return null;
             }
         }
@@ -272,23 +336,91 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
         }
     }
 
-    private void Subscribe(SpotifyAppRemote appRemote)
+    /// <summary>Closes a connection that still succeeds after we've stopped waiting for it, as nothing will use it.</summary>
+    private void DisconnectIfLate(Task<SpotifyAppRemote> connection) =>
+        connection.ContinueWith(
+            task =>
+            {
+                if (!task.IsCompletedSuccessfully)
+                {
+                    _ = task.Exception; // already reported, or of no interest any more
+                    return;
+                }
+
+                logger.Information("Closing a Spotify connection that arrived too late");
+                this.PostToMain(() => Disconnect(task.Result));
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
+
+    private static void Disconnect(SpotifyAppRemote appRemote)
     {
         try
         {
-            var subscription = appRemote.PlayerApi!.SubscribeToPlayerState();
-            subscription.SetEventCallback(new PlayerStateCallback(this.OnPlayerState));
-            subscription.SetErrorCallback(new ErrorCallback(error =>
-            {
-                logger.Warning("Spotify player state subscription failed: {Error}", error.Message);
-                this.Report(error, new InvalidOperationException(error.Message));
-            }));
-            this.stateSubscription = subscription;
+            SpotifyAppRemote.Disconnect(appRemote);
         }
         catch (Exception ex)
         {
-            logger.Warning(ex, "Failed to subscribe to the Spotify player state");
+            logger.Debug(ex, "Error while disconnecting from the Spotify app");
         }
+    }
+
+    private void Subscribe(SpotifyAppRemote appRemote)
+    {
+        this.stateSubscription = SubscribeTo(
+            "state",
+            () => appRemote.PlayerApi!.SubscribeToPlayerState(),
+            state => this.OnPlayerState(Cast<PlayerState>(state)),
+            error => this.Report(error, new InvalidOperationException(error.Message)));
+
+        this.contextSubscription = SubscribeTo(
+            "context",
+            () => appRemote.PlayerApi!.SubscribeToPlayerContext(),
+            playerContext => this.OnPlayerContext(Cast<PlayerContext>(playerContext)));
+    }
+
+    /// <summary>Subscribes to one of the player's event streams. Null (and logged) if that fails.</summary>
+    private static Subscription? SubscribeTo(string name, Func<Subscription> subscribe, Action<Java.Lang.Object> onEvent, Action<Throwable>? onError = null)
+    {
+        try
+        {
+            var subscription = subscribe();
+            subscription.SetEventCallback(new EventCallback(onEvent));
+            subscription.SetErrorCallback(new ErrorCallback(error =>
+            {
+                logger.Warning("Spotify player {Subscription} subscription failed: {Error}", name, error.Message);
+                onError?.Invoke(error);
+            }));
+            return subscription;
+        }
+        catch (Exception ex)
+        {
+            logger.Warning(ex, "Failed to subscribe to the Spotify player {Subscription}", name);
+            return null;
+        }
+    }
+
+    private void OnPlayerContext(PlayerContext playerContext)
+    {
+        this.playContext.Report(playerContext.Uri);
+        this.RefreshCurrentContext();
+    }
+
+    /// <summary>
+    /// Republishes the current song if its playlist/album has turned out to be a different one, so the controls open
+    /// the right song list. Main thread only, like everything else that sets <see cref="Current"/>.
+    /// </summary>
+    private void RefreshCurrentContext()
+    {
+        var contextUri = this.playContext.Current;
+        if (this.disposed || this.Current is not { } current || string.Equals(current.ContextUri, contextUri, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        this.Current = current with { ContextUri = contextUri };
+        this.nowPlayingChanged.OnNext(this.Current);
     }
 
     private void OnPlayerState(PlayerState state)
@@ -316,7 +448,7 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
                     track.Artist?.Name ?? string.Empty,
                     track.Album?.Name,
                     ToImageUrl(track.ImageUri?.Raw),
-                    this.lastContextUri,
+                    this.playContext.Current,
                     track.Uri);
                 this.nowPlayingChanged.OnNext(this.Current);
             }
@@ -324,6 +456,10 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
         catch (Exception ex)
         {
             logger.Warning(ex, "Failed to process a Spotify player state");
+        }
+        finally
+        {
+            this.firstPlayerState.TrySetResult();
         }
     }
 
@@ -361,13 +497,15 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
 
     private void DropConnection()
     {
-        var subscription = this.stateSubscription;
+        var state = this.stateSubscription;
+        var playerContext = this.contextSubscription;
         var appRemote = this.remote;
         this.stateSubscription = null;
+        this.contextSubscription = null;
         this.remote = null;
         this.lastTrackUri = null;
 
-        if (subscription is null && appRemote is null)
+        if (state is null && playerContext is null && appRemote is null)
         {
             return;
         }
@@ -376,10 +514,11 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
         {
             try
             {
-                subscription?.Cancel();
+                state?.Cancel();
+                playerContext?.Cancel();
                 if (appRemote is not null)
                 {
-                    SpotifyAppRemote.Disconnect(appRemote);
+                    Disconnect(appRemote);
                 }
             }
             catch (Exception ex)
@@ -400,6 +539,11 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
             this.mainHandler.Post(action);
         }
     }
+
+    /// <summary>Generic callbacks arrive as Java.Lang.Object; JavaCast yields the bound type.</summary>
+    private static T Cast<T>(Java.Lang.Object value)
+        where T : Java.Lang.Object
+        => value as T ?? Java.Interop.JavaObjectExtensions.JavaCast<T>(value);
 
     private sealed class SpotifyAppRemoteException : Exception
     {
@@ -475,25 +619,24 @@ internal sealed class AppRemoteSpotifyPlaybackService : ISpotifyPlaybackService
         }
     }
 
-    private sealed class PlayerStateCallback : Java.Lang.Object, Subscription.IEventCallback
+    private sealed class EventCallback : Java.Lang.Object, Subscription.IEventCallback
     {
-        private readonly Action<PlayerState> onState;
+        private readonly Action<Java.Lang.Object> onEvent;
 
-        public PlayerStateCallback(Action<PlayerState> onState) => this.onState = onState;
+        public EventCallback(Action<Java.Lang.Object> onEvent) => this.onEvent = onEvent;
 
-        public void OnEvent(Java.Lang.Object? state)
+        public void OnEvent(Java.Lang.Object? value)
         {
             try
             {
-                if (state is not null)
+                if (value is not null)
                 {
-                    // Generic callbacks arrive as Java.Lang.Object; JavaCast yields the bound PlayerState.
-                    this.onState(state as PlayerState ?? Java.Interop.JavaObjectExtensions.JavaCast<PlayerState>(state));
+                    this.onEvent(value);
                 }
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "Spotify player state callback failed");
+                logger.Warning(ex, "Spotify event callback failed");
             }
         }
     }

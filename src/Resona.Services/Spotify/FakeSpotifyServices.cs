@@ -41,6 +41,8 @@ namespace Resona.Services.Spotify
 
         public IObservable<SpotifyPlaybackError> ErrorOccurred { get; } = Observable.Never<SpotifyPlaybackError>();
 
+        public Task DetectPlaybackAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task<bool> PlayAsync(string contextUri, int? trackIndex = null, CancellationToken cancellationToken = default) => Task.FromResult(true);
 
         public Task PauseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

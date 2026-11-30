@@ -27,8 +27,10 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
     private const string HeadsetStateAction = "android.bluetooth.headset.profile.action.CONNECTION_STATE_CHANGED";
     private const string ProfileExtraState = "android.bluetooth.profile.extra.STATE";
     private const int ProfileConnected = 2;
+    private const string PairedDevicePrefsName = "resona_bluetooth_paired";
     private static readonly TimeSpan BondTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DisconnectTimeout = TimeSpan.FromSeconds(3);
 
     private readonly Context context;
     private readonly BluetoothAdapter? adapter;
@@ -101,9 +103,9 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
 
     public override async Task<IReadOnlyList<BluetoothDevice>> GetKnownDevicesAsync(CancellationToken cancellationToken)
     {
-        if (!await this.PrepareAsync())
+        if (!await this.PrepareAsync(enable: false))
         {
-            return [];
+            return this.adapter is { IsEnabled: false } ? this.GetPairedDevicesWhileOff() : [];
         }
 
         try
@@ -155,6 +157,55 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
         finally
         {
             device.Status = this.IsConnected(device.Address) ? DeviceStatus.Connected : DeviceStatus.NotConnected;
+            this.RefreshDevice(device.Address);
+        }
+    }
+
+    /// <summary>
+    /// Drops the device's audio connection so Android falls back to the built-in speaker. A2DP disconnect() is hidden
+    /// (and privileged on newer Android), so if it doesn't take, Bluetooth is turned off instead: still allowed for a
+    /// device owner, and connecting a device later turns it back on.
+    /// </summary>
+    public override async Task DisconnectAsync(BluetoothDevice device, CancellationToken cancellationToken)
+    {
+        AndroidUtilLog.Info(AndroidLog.Tag, $"Bluetooth: disconnect requested for {device.Name} [{device.Address}]");
+        if (!await this.PrepareAsync(enable: false))
+        {
+            return;
+        }
+
+        try
+        {
+            await this.RefreshConnectedAsync();
+            if (!this.IsConnected(device.Address))
+            {
+                return;
+            }
+
+            await this.InvokeA2dpAsync("disconnect", this.adapter!.GetRemoteDevice(device.Address)!);
+
+            if (!await this.WaitForConnectionAsync(device.Address, connected: false, DisconnectTimeout, cancellationToken))
+            {
+#pragma warning disable CA1422
+                var disabled = this.adapter!.Disable();
+#pragma warning restore CA1422
+                AndroidUtilLog.Info(AndroidLog.Tag, $"Bluetooth: still connected; Disable() returned {disabled}");
+                if (disabled)
+                {
+                    this.SetConnected(device.Address, false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            AndroidUtilLog.Info(AndroidLog.Tag, "Bluetooth: disconnect cancelled");
+        }
+        catch (Exception ex)
+        {
+            AndroidUtilLog.Error(AndroidLog.Tag, $"Bluetooth: disconnect failed: {ex}");
+        }
+        finally
+        {
             this.RefreshDevice(device.Address);
         }
     }
@@ -219,7 +270,9 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
     // Setup
     // ---------------------------------------------------------------------------------------------------------------
 
-    private async Task<bool> PrepareAsync()
+    /// <param name="enable">Turn Bluetooth on if it is off. False for listing and disconnecting, so that merely opening
+    /// the settings page doesn't turn it back on (and reconnect a speaker) after a disconnect turned it off.</param>
+    private async Task<bool> PrepareAsync(bool enable = true)
     {
         if (this.adapter is null)
         {
@@ -234,9 +287,9 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
             return false;
         }
 
-        if (!this.adapter.IsEnabled && !await this.TryEnableAsync())
+        if (!this.adapter.IsEnabled && (!enable || !await this.TryEnableAsync()))
         {
-            AndroidUtilLog.Warn(AndroidLog.Tag, "Bluetooth: adapter is off and could not be enabled");
+            AndroidUtilLog.Warn(AndroidLog.Tag, enable ? "Bluetooth: adapter is off and could not be enabled" : "Bluetooth: adapter is off");
             return false;
         }
 
@@ -292,7 +345,9 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
 
         if (OperatingSystem.IsAndroidVersionAtLeast(33))
         {
-            this.context.RegisterReceiver(this.receiver, filter, ReceiverFlags.NotExported);
+            // Must be exported: these broadcasts are sent by the Bluetooth app (com.android.bluetooth), not the
+            // system, and a not-exported receiver silently drops them (logcat shows "Exported Denial")
+            this.context.RegisterReceiver(this.receiver, filter, ReceiverFlags.Exported);
         }
         else
         {
@@ -335,6 +390,7 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
             }
 
             AndroidUtilLog.Info(AndroidLog.Tag, $"Bluetooth: pairing with {device.Name}");
+            KioskPolicy.AllowPairingDialog(this.context, true);
             if (native.BondState != Bond.Bonding && !native.CreateBond())
             {
                 AndroidUtilLog.Warn(AndroidLog.Tag, "Bluetooth: CreateBond returned false");
@@ -356,6 +412,7 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
         finally
         {
             this.pendingBonds.TryRemove(address, out _);
+            KioskPolicy.AllowPairingDialog(this.context, false);
         }
     }
 
@@ -369,31 +426,45 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
 
         // A2DP connect() is hidden API (and privileged on newer Android), so it often fails; Android normally connects
         // audio devices by itself right after bonding, which the state broadcasts pick up.
-        if (await this.a2dpProxy.Task is { } proxy)
+        await this.InvokeA2dpAsync("connect", native);
+
+        if (!await this.WaitForConnectionAsync(device.Address, connected: true, ConnectTimeout, cancellationToken))
         {
-            try
-            {
-                var proxyObject = (Java.Lang.Object)proxy;
-                var result = proxyObject.Class!.GetMethod("connect", Java.Lang.Class.FromType(typeof(AndroidBluetoothDevice)))!.Invoke(proxyObject, native);
-                AndroidUtilLog.Info(AndroidLog.Tag, $"Bluetooth: A2DP connect() via reflection -> {result}");
-            }
-            catch (Exception ex)
-            {
-                AndroidUtilLog.Warn(AndroidLog.Tag, $"Bluetooth: A2DP connect() via reflection failed ({ex.Message}); waiting for automatic connection");
-            }
+            AndroidUtilLog.Warn(AndroidLog.Tag, $"Bluetooth: {device.Name} did not connect");
+        }
+    }
+
+    /// <summary>Calls one of the A2DP profile's hidden methods taking a device. Failures are only logged.</summary>
+    private async Task InvokeA2dpAsync(string method, AndroidBluetoothDevice native)
+    {
+        if (await this.a2dpProxy.Task is not { } proxy)
+        {
+            return;
         }
 
-        var deadline = DateTime.UtcNow + ConnectTimeout;
-        while (DateTime.UtcNow < deadline && !this.IsConnected(device.Address))
+        try
+        {
+            var proxyObject = (Java.Lang.Object)proxy;
+            var result = proxyObject.Class!.GetMethod(method, Java.Lang.Class.FromType(typeof(AndroidBluetoothDevice)))!.Invoke(proxyObject, native);
+            AndroidUtilLog.Info(AndroidLog.Tag, $"Bluetooth: A2DP {method}() via reflection -> {result}");
+        }
+        catch (Exception ex)
+        {
+            AndroidUtilLog.Warn(AndroidLog.Tag, $"Bluetooth: A2DP {method}() via reflection failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Waits for the device to become connected/disconnected; false if it hasn't by the timeout.</summary>
+    private async Task<bool> WaitForConnectionAsync(string address, bool connected, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline && this.IsConnected(address) != connected)
         {
             await Task.Delay(500, cancellationToken);
             await this.RefreshConnectedAsync();
         }
 
-        if (!this.IsConnected(device.Address))
-        {
-            AndroidUtilLog.Warn(AndroidLog.Tag, $"Bluetooth: {device.Name} did not connect");
-        }
+        return this.IsConnected(address) == connected;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -402,13 +473,67 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
 
     private void LoadBondedDevices()
     {
-        foreach (var native in this.adapter!.BondedDevices ?? [])
+        if (this.adapter!.BondedDevices is not { } bonded)
         {
-            if (IsAudio(native))
-            {
-                this.Track(native);
-            }
+            return;
         }
+
+        var paired = bonded.Where(IsAudio).Select(this.Track).ToDictionary(d => d.Address, d => d.Name);
+
+        // Android reports no paired devices while Bluetooth is turning off, which mustn't wipe the saved ones
+        if (this.adapter.IsEnabled)
+        {
+            this.SavePairedDevices(paired);
+        }
+    }
+
+    /// <summary>
+    /// Android doesn't list paired devices while Bluetooth is off, so Resona remembers them (across restarts too).
+    /// Otherwise there would be nothing to tap to connect, which is what turns Bluetooth back on.
+    /// </summary>
+    private void SavePairedDevices(Dictionary<string, string> paired)
+    {
+        var saved = this.LoadPairedDevices();
+        if (saved.Count == paired.Count && paired.All(p => saved.TryGetValue(p.Key, out var name) && name == p.Value))
+        {
+            return;
+        }
+
+        using var editor = this.PairedDevicePrefs.Edit()!;
+        editor.Clear();
+        foreach (var (address, name) in paired)
+        {
+            editor.PutString(address, name);
+        }
+
+        editor.Apply();
+    }
+
+    private Dictionary<string, string> LoadPairedDevices()
+        => (this.PairedDevicePrefs.All ?? new Dictionary<string, object>())
+            .ToDictionary(p => p.Key, p => p.Value?.ToString() ?? p.Key);
+
+    private ISharedPreferences PairedDevicePrefs
+        => this.context.GetSharedPreferences(PairedDevicePrefsName, FileCreationMode.Private)!;
+
+    private IReadOnlyList<BluetoothDevice> GetPairedDevicesWhileOff()
+    {
+        // Nothing can be connected while Bluetooth is off, whether or not the disconnect broadcasts arrived
+        lock (this.gate)
+        {
+            this.connected.Clear();
+        }
+
+        var devices = this.LoadPairedDevices()
+            .Select(p => this.known.GetOrAdd(p.Key, address => new BluetoothDevice(p.Value, address, paired: true, trusted: true)))
+            .OrderBy(d => d.Name)
+            .ToList();
+        foreach (var device in devices)
+        {
+            device.Status = DeviceStatus.NotConnected;
+        }
+
+        return devices;
     }
 
     private async Task RefreshConnectedAsync()
@@ -587,8 +712,13 @@ internal sealed class AndroidBluetoothService : BluetoothServiceBase
             }
             else if (action == AndroidBluetoothDevice.ActionPairingRequest)
             {
-                // Legacy PIN pairing (older speakers); "Just Works" devices never get here
-                if (intent.GetIntExtra(AndroidBluetoothDevice.ExtraPairingVariant, -1) == AndroidBluetoothDevice.PairingVariantPin)
+                // Legacy PIN pairing (older speakers); "Just Works" devices never get here. Only ever answer for a device
+                // someone chose in Resona: anything nearby can ask to pair, and must not be let in with a default PIN.
+                if (!this.pendingBonds.ContainsKey(native.Address!))
+                {
+                    AndroidUtilLog.Warn(AndroidLog.Tag, $"Bluetooth: ignoring a pairing request from {native.Address} that Resona didn't start");
+                }
+                else if (intent.GetIntExtra(AndroidBluetoothDevice.ExtraPairingVariant, -1) == AndroidBluetoothDevice.PairingVariantPin)
                 {
                     AndroidUtilLog.Info(AndroidLog.Tag, $"Bluetooth: PIN requested by {native.Address}; trying 0000");
                     #pragma warning disable CA1422
