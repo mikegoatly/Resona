@@ -53,6 +53,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             // Android has no other UI for toggling this, so default the web client to on
             HostWebClientDefault = true,
             EnsureLibraryFolders = true,
+            // Android turns the screen off by itself, so Resona's own fade to black is redundant
+            DimScreenWhenIdle = false,
         };
         Log.Info(AndroidLog.Tag, $"Library root: {options.LibraryRoot}");
 

@@ -21,6 +21,12 @@ namespace Resona.Services
         /// <summary>The host part of the web host's HttpListener prefix ("*" binds all interfaces).</summary>
         public string WebBindHost { get; init; } = "*";
 
+        /// <summary>
+        /// Whether Resona fades its own screen to black after <see cref="Settings.ScreenDimTimeout"/> of inactivity. The Pi
+        /// needs this; on Android the system turns the screen off by itself, so the fade is redundant there.
+        /// </summary>
+        public bool DimScreenWhenIdle { get; init; } = true;
+
         /// <summary>When true, the bootstrapper creates the music, audiobooks and sleep folders at startup.</summary>
         public bool EnsureLibraryFolders { get; init; } = false;
     }

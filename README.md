@@ -292,7 +292,7 @@ install silently inside the app, so they need no USB and no kiosk pause.
 **LAN self-update** (no USB needed after the first install): the app can pull new builds from any plain web server on your LAN.
 
 1. One time: install an update-capable build over USB with `-Action Deploy` (or `Provision`).
-2. One time per device: `./scripts/android/Resona.Android.ps1 -Action SetUpdateSource -Url http://IPADDRESS:8000/`
+2. One time per device: `./scripts/android/Resona.Android.ps1 -Action SetUpdateSource -Url SOURCEURL`
    (`-Url ""` disables updates).
 3. Routine release: `./scripts/android/Resona.Android.ps1 -Action Publish -PublishDir \\nas\web\resona`
    (or set `RESONA_PUBLISH_DIR` and omit the parameter; `-NoBuild` re-publishes the last build). This builds the signed APK,

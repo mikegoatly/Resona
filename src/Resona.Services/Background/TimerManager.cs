@@ -92,7 +92,9 @@ namespace Resona.Services.Background
 
             logger.Debug("Shut down time is now {ShutDownTime}", this.shutDownTime);
 
-            this.screenDimTimer.Change(Settings.Default.ScreenDimTimeout, Timeout.InfiniteTimeSpan);
+            // Platforms that turn the screen off themselves (Android) don't need Resona's own fade
+            var dimAfter = Settings.Default.Options.DimScreenWhenIdle ? Settings.Default.ScreenDimTimeout : Timeout.InfiniteTimeSpan;
+            this.screenDimTimer.Change(dimAfter, Timeout.InfiniteTimeSpan);
 
             this.ChangeScreenDimState(false);
         }
