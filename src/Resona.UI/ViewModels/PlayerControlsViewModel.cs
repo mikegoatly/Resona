@@ -40,7 +40,7 @@ namespace Resona.UI.ViewModels
 #if DEBUG
         [Obsolete("Do not use outside of design time")]
         public PlayerControlsViewModel()
-            : this(null!, null!, new FakePlayerService(), new FakeAudioRepository(), new FakeAlbumImageProvider(), new SleepOptionsViewModel(), new FakePlaybackCoordinator(), new FakeSpotifyPlaybackService(), new FakeSpotifyLibraryStore())
+            : this(null!, null!, new FakePlayerService(), new FakeAudioRepository(), new FakeAlbumImageProvider(), new SleepOptionsViewModel(), new BrightnessViewModel(), new FakePlaybackCoordinator(), new FakeSpotifyPlaybackService(), new FakeSpotifyLibraryStore())
         {
         }
 #endif
@@ -52,6 +52,7 @@ namespace Resona.UI.ViewModels
             IAudioRepository audioRepository,
             IImageProvider imageProvider,
             SleepOptionsViewModel sleepOptions,
+            BrightnessViewModel brightness,
             IPlaybackCoordinator coordinator,
             ISpotifyPlaybackService spotify,
             ISpotifyLibraryStore spotifyLibrary)
@@ -63,6 +64,7 @@ namespace Resona.UI.ViewModels
             this.audioRepository = audioRepository;
             this.imageProvider = imageProvider;
             this.SleepOptions = sleepOptions;
+            this.Brightness = brightness;
             this.coordinator = coordinator;
             this.spotify = spotify;
             this.spotifyLibrary = spotifyLibrary;
@@ -174,6 +176,7 @@ namespace Resona.UI.ViewModels
         public ReactiveCommand<Unit, Unit>? PlayPauseCommand { get; private set; }
         public ReactiveCommand<Unit, IRoutableViewModel>? NavigateToPlaying { get; }
         public SleepOptionsViewModel? SleepOptions { get; }
+        public BrightnessViewModel Brightness { get; }
 
         private void OnActiveSourceChanged(PlaybackSource source)
         {

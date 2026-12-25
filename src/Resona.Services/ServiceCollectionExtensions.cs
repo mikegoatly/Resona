@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Resona.Services.Audio;
 using Resona.Services.Background;
 using Resona.Services.Libraries;
+using Resona.Services.OS;
 using Resona.Services.Spotify;
 
 namespace Resona.Services
@@ -22,6 +23,7 @@ namespace Resona.Services
             services.AddSingleton<ILibraryFileManager, LibraryFileManager>();
             services.AddSingleton<ILibraryFileWatcher, LibraryFileWatcher>();
             services.AddSingleton<ITimerManager, TimerManager>();
+            services.AddSingleton<IScreenBrightness, ScreenBrightness>();
 
             services.TryAddSingleton(TimeProvider.System);
             services.AddSingleton<ISpotifySettings, DefaultSpotifySettings>();

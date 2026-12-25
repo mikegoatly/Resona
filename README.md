@@ -43,6 +43,7 @@ Album art is loaded from (in order of preference):
 * Resona keeps track of the last played position of albums and will be ready to continue playing from the last played track when it restarts
 * Scrubbing supported
 * Volume control through the player in case your display doesn't have volume controls
+* Manual screen brightness through the player on Android; switch it back to Auto to use the device's own brightness
 
 ![Player screenshot](docs/player.png)
 

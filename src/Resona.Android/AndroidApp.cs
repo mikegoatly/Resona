@@ -55,6 +55,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             EnsureLibraryFolders = true,
             // Android turns the screen off by itself, so Resona's own fade to black is redundant
             DimScreenWhenIdle = false,
+            // Applied to the window by MainActivity
+            SupportsManualScreenBrightness = true,
         };
         Log.Info(AndroidLog.Tag, $"Library root: {options.LibraryRoot}");
 

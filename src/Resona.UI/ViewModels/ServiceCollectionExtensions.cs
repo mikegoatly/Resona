@@ -22,6 +22,7 @@ namespace Resona.UI.ViewModels
             services.AddSingleton<TrackListViewModel>();
             services.AddSingleton<PowerOptionsViewModel>();
             services.AddSingleton<SleepOptionsViewModel>();
+            services.AddSingleton<BrightnessViewModel>();
             services.AddSingleton<BluetoothSettingsViewModel>();
             services.AddSingleton<BatteryViewModel>();
             services.AddSingleton<SettingsViewModel>();

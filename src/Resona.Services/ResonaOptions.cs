@@ -27,6 +27,11 @@ namespace Resona.Services
         /// </summary>
         public bool DimScreenWhenIdle { get; init; } = true;
 
+        /// <summary>
+        /// Whether the head applies <see cref="OS.IScreenBrightness"/> to the screen, so the player offers a brightness control.
+        /// </summary>
+        public bool SupportsManualScreenBrightness { get; init; } = false;
+
         /// <summary>When true, the bootstrapper creates the music, audiobooks and sleep folders at startup.</summary>
         public bool EnsureLibraryFolders { get; init; } = false;
     }

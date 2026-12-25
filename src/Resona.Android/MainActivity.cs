@@ -9,6 +9,9 @@ using Android.Views;
 using Avalonia.Android;
 
 using Resona.Android.Platform;
+using Resona.Services.OS;
+
+using Splat;
 
 namespace Resona.Android;
 
@@ -22,6 +25,8 @@ namespace Resona.Android;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
 public class MainActivity : AvaloniaMainActivity
 {
+    private IDisposable? brightnessSubscription;
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         // No-op unless this app is the device owner and kiosk mode hasn't been disabled over adb
@@ -56,6 +61,10 @@ public class MainActivity : AvaloniaMainActivity
         // Whatever Avalonia leaves uncovered (e.g. the cutout strip) shows the decor view, which is white by default
         this.Window?.DecorView.SetBackgroundColor(global::Android.Graphics.Color.Black);
 
+        // Emits the current choice straight away, so a recreated activity picks it up again
+        this.brightnessSubscription = Locator.Current.GetService<IScreenBrightness>()?.ManualChanged
+            .Subscribe(manual => this.RunOnUiThread(() => WindowBrightness.Apply(this, manual)));
+
         // As early as possible: the UI must not be interactive before lock task is engaged
         this.EnsureLockTask("OnCreate");
     }
@@ -64,6 +73,13 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         this.EnsureLockTask("OnResume");
+    }
+
+    protected override void OnDestroy()
+    {
+        this.brightnessSubscription?.Dispose();
+        this.brightnessSubscription = null;
+        base.OnDestroy();
     }
 
     private void EnsureLockTask(string stage)
