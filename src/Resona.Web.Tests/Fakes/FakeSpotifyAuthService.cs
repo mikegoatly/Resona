@@ -16,6 +16,12 @@ public sealed class FakeSpotifyAuthService : ISpotifyAuthService
 
     public Exception? CompleteFailure { get; set; }
 
+    /// <summary>Thrown when an access token is requested, e.g. to simulate Spotify being unreachable.</summary>
+    public Exception? TokenFailure { get; set; }
+
+    /// <summary>Simulates Spotify rejecting the refresh token, which disconnects on the next token request.</summary>
+    public bool RevokedBySpotify { get; set; }
+
     public List<string> CompletedWith { get; } = [];
 
     public bool Disconnected { get; private set; }
@@ -36,7 +42,20 @@ public sealed class FakeSpotifyAuthService : ISpotifyAuthService
         return Task.CompletedTask;
     }
 
-    public Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(IsConnected ? "token" : null);
+    public Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken = default)
+    {
+        if (TokenFailure is not null)
+        {
+            throw TokenFailure;
+        }
+
+        if (RevokedBySpotify)
+        {
+            SetConnected(false);
+        }
+
+        return Task.FromResult<string?>(IsConnected ? "token" : null);
+    }
 
     public Task<string?> RefreshAccessTokenAsync(CancellationToken cancellationToken = default) => GetAccessTokenAsync(cancellationToken);
 

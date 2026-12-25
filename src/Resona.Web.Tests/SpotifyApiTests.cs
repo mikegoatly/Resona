@@ -29,7 +29,7 @@ public class SpotifyApiTests
         await AssertJsonAsync(
             $$"""
             {"enabled":true,"clientId":"abc","deviceName":"Resona-Test","usesConnectDevice":true,"connected":false,
-             "redirectUri":"{{SpotifyAuthService.RedirectUri}}","deviceVisible":null,"devices":[]}
+             "redirectUri":"{{SpotifyAuthService.RedirectUri}}","deviceVisible":null,"devices":[],"connectionError":null}
             """,
             response);
     }
@@ -48,6 +48,40 @@ public class SpotifyApiTests
         Assert.False((bool)json["usesConnectDevice"]!);
         Assert.Null(json["deviceVisible"]);
         Assert.Empty(json["devices"]!.AsArray());
+        Assert.Null(json["connectionError"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Status_WhenTokenCannotBeRefreshed_ReportsConnectionError(bool usesConnectDevice)
+    {
+        await using var host = await StartAsync();
+        host.SpotifySettings.UsesConnectDevice = usesConnectDevice;
+        host.SpotifyAuth.SetConnected(true);
+        host.SpotifyAuth.TokenFailure = new SpotifyAuthException("Could not reach Spotify");
+
+        var json = await ReadJsonAsync(await host.Client.GetAsync("api/spotify/status"));
+
+        Assert.True((bool)json["connected"]!);
+        Assert.Equal("Could not reach Spotify", (string?)json["connectionError"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Status_WhenAccessWasRevoked_ReportsDisconnected(bool usesConnectDevice)
+    {
+        // The revocation is only discovered by the token request made while building the status
+        await using var host = await StartAsync();
+        host.SpotifySettings.UsesConnectDevice = usesConnectDevice;
+        host.SpotifyAuth.SetConnected(true);
+        host.SpotifyAuth.RevokedBySpotify = true;
+
+        var json = await ReadJsonAsync(await host.Client.GetAsync("api/spotify/status"));
+
+        Assert.False((bool)json["connected"]!);
+        Assert.NotNull(json["connectionError"]);
     }
 
     [Fact]
@@ -78,7 +112,7 @@ public class SpotifyApiTests
     }
 
     [Fact]
-    public async Task Status_WhenSpotifyFails_LeavesVisibilityUnknown()
+    public async Task Status_WhenSpotifyFails_LeavesVisibilityUnknownAndReportsError()
     {
         await using var host = await StartAsync();
         host.SpotifyAuth.SetConnected(true);
@@ -87,7 +121,9 @@ public class SpotifyApiTests
         var response = await host.Client.GetAsync("api/spotify/status");
 
         AssertStatus(HttpStatusCode.OK, response);
-        Assert.Null((await ReadJsonAsync(response))["deviceVisible"]);
+        var json = await ReadJsonAsync(response);
+        Assert.Null(json["deviceVisible"]);
+        Assert.Equal("boom", (string?)json["connectionError"]);
     }
 
     [Fact]

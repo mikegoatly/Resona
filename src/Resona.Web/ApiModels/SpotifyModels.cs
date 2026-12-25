@@ -2,6 +2,7 @@ namespace Resona.Web.ApiModels
 {
     public record ApiError(string Error);
 
+    /// <param name="ConnectionError">Why the stored connection isn't currently working, or null when it is (or was never made).</param>
     public record SpotifyStatus(
         bool Enabled,
         string? ClientId,
@@ -10,7 +11,8 @@ namespace Resona.Web.ApiModels
         bool Connected,
         string RedirectUri,
         bool? DeviceVisible,
-        string[] Devices);
+        string[] Devices,
+        string? ConnectionError);
 
     public record SpotifySettingsRequest(bool Enabled, string? ClientId, string? DeviceName);
 

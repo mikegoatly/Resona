@@ -157,29 +157,46 @@ namespace Resona.Web.Api
 
         private async Task<SpotifyStatus> BuildStatusAsync(CancellationToken cancellationToken)
         {
-            var connected = auth.IsConnected;
             bool? deviceVisible = null;
             string[] devices = [];
+            string? connectionError = null;
 
-            if (connected && settings.UsesConnectDevice)
+            if (auth.IsConnected)
             {
                 try
                 {
-                    var found = await client.GetDevicesAsync(cancellationToken);
-                    devices = found.Select(d => d.Name).ToArray();
-                    deviceVisible = found.Any(d => string.Equals(d.Name, settings.DeviceName, StringComparison.OrdinalIgnoreCase));
+                    // Refreshes an expired token, so a revoked or broken connection shows up even without a device lookup
+                    _ = await auth.GetAccessTokenAsync(cancellationToken) ?? throw new SpotifyNotConnectedException();
+
+                    if (settings.UsesConnectDevice)
+                    {
+                        var found = await client.GetDevicesAsync(cancellationToken);
+                        devices = found.Select(d => d.Name).ToArray();
+                        deviceVisible = found.Any(d => string.Equals(d.Name, settings.DeviceName, StringComparison.OrdinalIgnoreCase));
+                    }
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
                     // Leave visibility unknown; the status page should still load
+                    connectionError = ex.Message;
                     if (ex is not SpotifyApiException)
                     {
-                        Logger.Warning(ex, "Unable to list Spotify devices");
+                        Logger.Warning(ex, "Unable to check the Spotify connection");
                     }
                 }
             }
 
-            return new SpotifyStatus(settings.Enabled, settings.ClientId, settings.DeviceName, settings.UsesConnectDevice, connected, SpotifyAuthService.RedirectUri, deviceVisible, devices);
+            // Read the connection state last: the calls above disconnect when Spotify has revoked access
+            return new SpotifyStatus(
+                settings.Enabled,
+                settings.ClientId,
+                settings.DeviceName,
+                settings.UsesConnectDevice,
+                auth.IsConnected,
+                SpotifyAuthService.RedirectUri,
+                deviceVisible,
+                devices,
+                connectionError);
         }
 
         private static SpotifyItemDto ToDto(SpotifyItem item)

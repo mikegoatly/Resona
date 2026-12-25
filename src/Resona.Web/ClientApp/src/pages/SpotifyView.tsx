@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
+import Accordion from '@mui/material/Accordion';
+import AccordionDetails from '@mui/material/AccordionDetails';
+import AccordionSummary from '@mui/material/AccordionSummary';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -14,6 +17,7 @@ import Typography from '@mui/material/Typography';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import DeleteIcon from '@mui/icons-material/Delete';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import Spinner from '../components/Spinner';
 import './SpotifyView.scss';
 
@@ -26,6 +30,7 @@ interface SpotifyStatus {
     redirectUri: string;
     deviceVisible: boolean | null;
     devices: string[];
+    connectionError: string | null;
 }
 
 interface SpotifyItem {
@@ -45,7 +50,58 @@ const errorMessage = (error: unknown): string => {
     return error instanceof Error ? error.message : String(error);
 };
 
-const SetupCard = ({ status }: { status: SpotifyStatus }) => {
+const isWorking = (status: SpotifyStatus): boolean =>
+    status.enabled && status.connected && status.connectionError == null;
+
+const StatusChip = ({ status }: { status: SpotifyStatus }) => {
+    if (!status.connected) {
+        return <Chip label="Not connected" />;
+    }
+    if (status.connectionError != null) {
+        return <Chip label="Connection problem" color="error" />;
+    }
+    return status.enabled
+        ? <Chip label="Connected" color="success" />
+        : <Chip label="Disabled" />;
+};
+
+const ConnectionSection = ({ status }: { status: SpotifyStatus }) => {
+    const working = isWorking(status);
+    const [expanded, setExpanded] = useState(!working);
+    const [wasWorking, setWasWorking] = useState(working);
+
+    // Collapse when the connection starts working and re-open when it stops; in between, the user's choice stands
+    if (working !== wasWorking) {
+        setWasWorking(working);
+        setExpanded(!working);
+    }
+
+    return (
+        <>
+            {status.connectionError != null && (
+                <Alert severity="error">There is a problem with the Spotify connection: {status.connectionError}</Alert>
+            )}
+            {status.deviceVisible === false && (
+                <Alert severity="warning">
+                    {status.deviceName} is not visible - start the device or cast to it once from the Spotify app.
+                </Alert>
+            )}
+            <Accordion disableGutters expanded={expanded} onChange={(_, isExpanded) => setExpanded(isExpanded)}>
+                <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="spotify-connection-content" id="spotify-connection-header">
+                    <div className="row">
+                        <Typography variant="h6" component="span">Spotify connection</Typography>
+                        <StatusChip status={status} />
+                    </div>
+                </AccordionSummary>
+                <AccordionDetails>
+                    <ConnectionDetails status={status} />
+                </AccordionDetails>
+            </Accordion>
+        </>
+    );
+};
+
+const ConnectionDetails = ({ status }: { status: SpotifyStatus }) => {
     const queryClient = useQueryClient();
     const [enabled, setEnabled] = useState(status.enabled);
     const [clientId, setClientId] = useState(status.clientId ?? '');
@@ -77,75 +133,61 @@ const SetupCard = ({ status }: { status: SpotifyStatus }) => {
     const error = save.error ?? connect.error ?? finish.error ?? disconnect.error;
 
     return (
-        <Card>
-            <CardContent>
+        <>
+            <div className="setup-fields">
+                <FormControlLabel
+                    control={<Switch checked={enabled} onChange={e => setEnabled(e.target.checked)} />}
+                    label="Enable Spotify" />
+                <TextField label="Client ID" value={clientId} onChange={e => setClientId(e.target.value)}
+                    helperText={`Create an app at developer.spotify.com and add ${status.redirectUri} as a redirect URI.`} />
+                {status.usesConnectDevice ? (
+                    <TextField label="Device name" value={deviceName} onChange={e => setDeviceName(e.target.value)}
+                        helperText="The Spotify Connect device name Resona plays through." />
+                ) : (
+                    <Typography variant="body2">
+                        This device plays through its own Spotify app - make sure Spotify is installed and signed in on it.
+                    </Typography>
+                )}
                 <div className="row">
-                    <Typography variant="h6">Spotify</Typography>
-                    <Chip
-                        label={status.connected ? 'Connected' : 'Not connected'}
-                        color={status.connected ? 'success' : 'default'} />
+                    <Button variant="contained" onClick={() => save.mutate()} disabled={save.isPending}>Save</Button>
                 </div>
+            </div>
 
+            {error && <Alert severity="error">{errorMessage(error)}</Alert>}
+
+            {!status.connected && (
                 <div className="setup-fields">
-                    <FormControlLabel
-                        control={<Switch checked={enabled} onChange={e => setEnabled(e.target.checked)} />}
-                        label="Enable Spotify" />
-                    <TextField label="Client ID" value={clientId} onChange={e => setClientId(e.target.value)}
-                        helperText={`Create an app at developer.spotify.com and add ${status.redirectUri} as a redirect URI.`} />
-                    {status.usesConnectDevice ? (
-                        <TextField label="Device name" value={deviceName} onChange={e => setDeviceName(e.target.value)}
-                            helperText="The Spotify Connect device name Resona plays through." />
-                    ) : (
-                        <Typography variant="body2">
-                            This device plays through its own Spotify app &mdash; make sure Spotify is installed and signed in on it.
-                        </Typography>
+                    <div className="row">
+                        <Button variant="contained" color="secondary" onClick={() => connect.mutate()} disabled={connect.isPending}>
+                            Connect Spotify
+                        </Button>
+                    </div>
+                    <Typography variant="body2">
+                        After approving, your browser will show an error page at 127.0.0.1 - copy the full address from the address bar and paste it below.
+                    </Typography>
+                    <TextField label="Redirected address" value={pastedUrl} onChange={e => setPastedUrl(e.target.value)} />
+                    <div className="row">
+                        <Button variant="contained" onClick={() => finish.mutate()} disabled={finish.isPending || pastedUrl.trim() === ''}>
+                            Finish connecting
+                        </Button>
+                    </div>
+                </div>
+            )}
+
+            {status.connected && (
+                <div className="setup-fields">
+                    {status.deviceVisible === true && <Alert severity="success">{status.deviceName} is online</Alert>}
+                    {status.usesConnectDevice && status.devices.length > 0 && (
+                        <Typography variant="body2">Visible devices: {status.devices.join(', ')}</Typography>
                     )}
                     <div className="row">
-                        <Button variant="contained" onClick={() => save.mutate()} disabled={save.isPending}>Save</Button>
+                        <Button variant="outlined" color="error" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
+                            Disconnect
+                        </Button>
                     </div>
                 </div>
-
-                {error && <Alert severity="error">{errorMessage(error)}</Alert>}
-
-                {!status.connected && (
-                    <div className="setup-fields">
-                        <div className="row">
-                            <Button variant="contained" color="secondary" onClick={() => connect.mutate()} disabled={connect.isPending}>
-                                Connect Spotify
-                            </Button>
-                        </div>
-                        <Typography variant="body2">
-                            After approving, your browser will show an error page at 127.0.0.1 &mdash; copy the full address from the address bar and paste it below.
-                        </Typography>
-                        <TextField label="Redirected address" value={pastedUrl} onChange={e => setPastedUrl(e.target.value)} />
-                        <div className="row">
-                            <Button variant="contained" onClick={() => finish.mutate()} disabled={finish.isPending || pastedUrl.trim() === ''}>
-                                Finish connecting
-                            </Button>
-                        </div>
-                    </div>
-                )}
-
-                {status.connected && (
-                    <div className="setup-fields">
-                        {status.deviceVisible === true && <Alert severity="success">{status.deviceName} is online</Alert>}
-                        {status.deviceVisible === false && (
-                            <Alert severity="warning">
-                                {status.deviceName} is not visible &mdash; start the device or cast to it once from the Spotify app.
-                            </Alert>
-                        )}
-                        {status.usesConnectDevice && status.devices.length > 0 && (
-                            <Typography variant="body2">Visible devices: {status.devices.join(', ')}</Typography>
-                        )}
-                        <div className="row">
-                            <Button variant="outlined" color="error" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
-                                Disconnect
-                            </Button>
-                        </div>
-                    </div>
-                )}
-            </CardContent>
-        </Card>
+            )}
+        </>
     );
 };
 
@@ -163,6 +205,8 @@ const CuratedList = () => {
     const add = useMutation({
         mutationFn: () => axios.post<SpotifyItem>('/api/spotify/items', { url }),
         onSuccess: () => { setUrl(''); return queryClient.invalidateQueries({ queryKey: ['spotify', 'items'] }); },
+        // The failure may be the first sign that the connection has stopped working
+        onError: () => queryClient.invalidateQueries({ queryKey: ['spotify', 'status'] }),
     });
 
     const remove = useMutation({
@@ -230,10 +274,13 @@ const SpotifyView = () => {
         return <Spinner />;
     }
 
+    // Keyed so that swapping the order keeps each section's state (e.g. a half-typed link)
+    const list = <CuratedList key="list" />;
+    const connection = <ConnectionSection key="connection" status={data} />;
+
     return (
         <div className="spotify-view">
-            <SetupCard status={data} />
-            <CuratedList />
+            {isWorking(data) ? [list, connection] : [connection, list]}
         </div>
     );
 };
