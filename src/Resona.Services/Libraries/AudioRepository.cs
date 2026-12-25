@@ -14,6 +14,7 @@ namespace Resona.Services.Libraries
         string Name,
         string? Artist,
         string? ThumbnailFile,
+        string Path,
         IReadOnlyList<AudioTrack> Tracks,
         AudioTrack? LastPlayedTrack,
         double? LastPlayedTrackPosition)
@@ -133,6 +134,7 @@ namespace Resona.Services.Libraries
                 album.Name,
                 album.Artist,
                 album.ThumbnailFile,
+                album.Path,
                 tracks,
                 lastPlayedTrack,
                 album.LastPlayedTrackPosition);

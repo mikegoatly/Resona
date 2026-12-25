@@ -12,6 +12,21 @@ public sealed class FakeLibraryFileManager : ILibraryFileManager
 
     public List<RecordedUpload> Uploads { get; } = [];
 
+    public List<(AudioKind Kind, string Path)> DeletedAlbumFolders { get; } = [];
+
+    /// <summary>When set, <see cref="DeleteAlbumFolder"/> throws this instead of recording the deletion.</summary>
+    public Exception? DeleteFailure { get; set; }
+
+    public void DeleteAlbumFolder(AudioKind albumKind, string albumPath)
+    {
+        if (DeleteFailure != null)
+        {
+            throw DeleteFailure;
+        }
+
+        DeletedAlbumFolders.Add((albumKind, albumPath));
+    }
+
     public async Task UploadFileAsync(AudioKind albumKind, string folderName, string fileName, long length, Stream stream, CancellationToken cancellationToken)
     {
         // Hash while streaming so large uploads are verified without being held in memory

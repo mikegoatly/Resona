@@ -11,6 +11,7 @@ namespace Resona.Web.Api
             // matching ASP.NET Core's route precedence.
             return router
                 .Map("GET", "api/library", _ => Task.FromResult(api.GetLibraryDetails()))
+                .Map("DELETE", "api/library/{albumId:int}", c => api.DeleteAlbumAsync(c.IntValue("albumId"), c.CancellationToken))
                 .Map("GET", "api/library/{albumId:int}/image", c => api.GetLibraryAlbumImageAsync(c.IntValue("albumId"), c.CancellationToken))
                 // Legacy behaviour preserved: DELETE returns the album image rather than removing anything
                 .Map("DELETE", "api/library/{albumId:int}/image", c => api.GetLibraryAlbumImageAsync(c.IntValue("albumId"), c.CancellationToken))

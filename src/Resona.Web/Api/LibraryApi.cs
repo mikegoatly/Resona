@@ -1,3 +1,4 @@
+using Resona.Services;
 using Resona.Services.Libraries;
 using Resona.Web.ApiModels;
 using Resona.Web.Http;
@@ -57,6 +58,24 @@ namespace Resona.Web.Api
         {
             var audio = await audioRepository.GetByIdAsync(albumId, cancellationToken);
             return ApiResult.FromStream(imageProvider.GetImageStream(audio));
+        }
+
+        public async Task<ApiResult> DeleteAlbumAsync(int albumId, CancellationToken cancellationToken)
+        {
+            AudioContent album;
+            try
+            {
+                album = await audioRepository.GetByIdAsync(albumId, cancellationToken);
+            }
+            catch (ResonaException)
+            {
+                return ApiResult.NotFound();
+            }
+
+            // Only the folder is removed here; the library syncer's file watcher picks up the change and
+            // removes the album from the database, notifying the device UI as it does so.
+            fileManager.DeleteAlbumFolder(album.AudioKind, album.Path);
+            return ApiResult.NoContent();
         }
 
         public async Task<ApiResult> UploadLibraryFileAsync(string audioKind, UploadedForm form, CancellationToken cancellationToken)

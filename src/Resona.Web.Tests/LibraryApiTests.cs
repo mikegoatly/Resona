@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 
+using Resona.Services;
 using Resona.Services.Libraries;
 using Resona.Web.Tests.Support;
 
@@ -165,6 +166,39 @@ public class LibraryApiTests
 
         await AssertBytesAsync(ImageBytes, response);
         Assert.Empty(host.Images.RemovedIcons);
+    }
+
+    [Fact]
+    public async Task DeleteAlbum_DeletesAlbumFolderOfThatKind()
+    {
+        await using var host = await StartAsync();
+        host.Audio.Add(new AudioContentSummary(3, AudioKind.Sleep, "Rain", null, null));
+        host.Audio.Add(new AudioContentSummary(4, AudioKind.Sleep, "Waves", null, null));
+
+        var response = await host.Client.DeleteAsync("api/library/3");
+
+        AssertStatus(HttpStatusCode.NoContent, response);
+        var deleted = Assert.Single(host.Files.DeletedAlbumFolders);
+        Assert.Equal((AudioKind.Sleep, host.Audio.PathFor(3)), deleted);
+    }
+
+    [Fact]
+    public async Task DeleteAlbum_UnknownAlbum_Returns404()
+    {
+        await using var host = await StartAsync();
+
+        AssertStatus(HttpStatusCode.NotFound, await host.Client.DeleteAsync("api/library/99"));
+        Assert.Empty(host.Files.DeletedAlbumFolders);
+    }
+
+    [Fact]
+    public async Task DeleteAlbum_WhenFileManagerRefuses_Returns500()
+    {
+        await using var host = await StartAsync();
+        host.Audio.Add(new AudioContentSummary(5, AudioKind.Music, "Album", null, null));
+        host.Files.DeleteFailure = new ResonaException("Refusing");
+
+        AssertStatus(HttpStatusCode.InternalServerError, await host.Client.DeleteAsync("api/library/5"));
     }
 
     [Fact]

@@ -17,6 +17,7 @@
                     "Test",
                     "Me",
                     null,
+                    "",
                     Enumerable.Range(1, 10).Select(x => new AudioTrack(x, "", $"Track {x}", "", x - 1)).ToList(),
                     null,
                     null));
